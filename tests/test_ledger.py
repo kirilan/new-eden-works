@@ -302,6 +302,22 @@ class FeeTests(unittest.TestCase):
         (fee,) = lines(book, "broker_fee")
         self.assertEqual((ledger.SCOPE_OVERHEAD, "broker fee, order not matched"), (fee.scope, fee.label))
 
+    def test_a_structures_scc_surcharge_is_a_broker_fee_on_the_order_of_that_second(self):
+        book = replay(facts(transactions=[tx(1, MINERAL, 10, 50.0, buy=True), tx(3, MINERAL, 10, 100.0, buy=False)],
+                            entries=[journal(2, "brokers_fee", -0.01), journal(2, "market_provider_tax", -5.0)],
+                            orders=[order(1, MINERAL, buy=False, issued=stamp(2), price=100.0, volume=10)]))
+        fees = lines(book, "broker_fee")
+        self.assertEqual([(MINERAL, -5.0), (MINERAL, -0.01)], sorted((f.type_id, f.amount) for f in fees))
+
+    def test_an_unmatched_scc_surcharge_is_overhead_and_never_matched_by_rate(self):
+        book = replay(facts(entries=[journal(1, "brokers_fee", -10.0),            # measures the 1 % rate
+                                     journal(2, "market_provider_tax", -99.0)],   # would fit order 2 by rate
+                            orders=[order(1, MINERAL, buy=False, issued=stamp(1), price=10.0, volume=100),
+                                    order(2, PART, buy=True, issued=stamp(9), price=99.0, volume=100)]))
+        self.assertEqual(0, book.notes.get("broker_fees_matched_by_rate", 0))
+        (fee,) = [f for f in lines(book, "broker_fee") if f.amount == -99.0]
+        self.assertEqual((ledger.SCOPE_OVERHEAD, "SCC surcharge, order not matched"), (fee.scope, fee.label))
+
     def test_office_rent_is_overhead_and_an_alts_personal_journal_is_not(self):
         book = replay(facts(entries=[journal(1, "office_rental_fee", -25.0),
                                      journal(1, "contract_brokers_fee", -9.0, wallet=f"char:{CHAR}")]))

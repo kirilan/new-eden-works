@@ -17,7 +17,10 @@ The model, stated once:
   order's `issued` to its last modification, so a fee is matched to the order issued in the same
   second, or else to the first order its issuer modified afterwards whose value the fee fits at that
   issuer's own measured rate. A buy order's fee is part of what the stock cost; a sell order's is a
-  selling cost; a fee that fits nothing is overhead.
+  selling cost; a fee that fits nothing is overhead. The SCC surcharge a player structure adds on top of
+  its owner's broker fee (journal `market_provider_tax`: 0.5% of a new order, and on a modification the
+  same less the relist discount, of the remaining value) is booked as a broker fee the same way, matched
+  only by the second: its rate is not the issuer's broker rate.
 * **Jobs consume what the recipe says.** ESI never lists a job's inputs, so they come from the SDE:
   manufacturing and reactions from the blueprint's materials at its ME, invention from its data cores
   plus one decryptor and one copy run per attempt. Fees are the journal's, linked by job id, with the
@@ -97,6 +100,13 @@ OVERHEAD_REF_TYPES = {
     "contract_reward": "courier contracts",
     "gm_cash_transfer": "GM reimbursement",
 }
+
+# Journal entries that are a market order's listing cost. `market_provider_tax` is the SCC surcharge a
+# player structure charges on top of its owner's broker fee ("SCC surcharge at <structure>"; measured
+# 2026-12-02: 0.5% of a new order's value, and on a modification 0.5% x (1 - relist discount) of the
+# remaining value). Its rate is not the issuer's broker rate, so it is matched to an order only by the
+# second, never by rate.
+BROKER_FEE_REF_TYPES = {"brokers_fee": "broker fee", "market_provider_tax": "SCC surcharge"}
 
 SCOPE_INVENTION = "invention"
 SCOPE_OTHER = "other"
@@ -529,7 +539,7 @@ class _Replay:
                                               wallet=e["wallet"], label="industry fees, job not in ledger"))
             elif e["ref_type"] == "transaction_tax":
                 push(e["date"], 5, ("sales_tax", e))
-            elif e["ref_type"] == "brokers_fee":
+            elif e["ref_type"] in BROKER_FEE_REF_TYPES:
                 push(e["date"], 1, ("broker_fee", e))
             elif e["ref_type"] in PLANETARY_REF_TYPES:
                 line, label = PLANETARY_REF_TYPES[e["ref_type"]]
@@ -652,15 +662,16 @@ class _Replay:
         amount = e["amount"] or 0.0
         candidates = [o for o in orders_by_stamp.get(date, [])
                       if o["issued_by"] in (None, e["first_party_id"])] or orders_by_stamp.get(date, [])
-        if not candidates:
+        if not candidates and e["ref_type"] == "brokers_fee":
             later = self._modified_order(date, e["first_party_id"], -amount)
             candidates = [later] if later else []
             if later:
                 self.note("broker_fees_matched_by_rate")
         weight = sum((o["price"] or 0) * (o["volume_total"] or 0) for o in candidates)
         if not candidates or weight <= 0:
+            label = BROKER_FEE_REF_TYPES.get(e["ref_type"], "broker fee")
             self.book.entries.append(Entry(date, "broker_fee", SCOPE_OVERHEAD, amount, wallet=e["wallet"],
-                                           label="broker fee, order not matched"))
+                                           label=f"{label}, order not matched"))
             return
         for o in candidates:
             share = amount * (o["price"] or 0) * (o["volume_total"] or 0) / weight
