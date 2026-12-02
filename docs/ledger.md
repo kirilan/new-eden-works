@@ -53,7 +53,11 @@ of history. The rules:
   one the business bought wins.
 - **Broker fees follow their order**: matched by the second an order was issued, or — because ESI moves
   `issued` to an order's last modification — to the next order its issuer modified whose value fits
-  that issuer's measured fee rate. Sales tax is matched to the sales of the same second.
+  that issuer's measured fee rate. Sales tax is matched to the sales of the same second. A player
+  structure's SCC surcharge (journal `market_provider_tax`, 0.5% of a new order and, less the relist
+  discount, of the remaining value on each modification) counts as a broker fee too. It is matched only
+  by the second; an earlier modification of an order ESI no longer stamps with that second is overhead
+  ("SCC surcharge, order not matched").
 - Trades between the business's own wallets are skipped on both sides.
 
 Reports split **invention lines** (products built from blueprints the business invented) from **other**
