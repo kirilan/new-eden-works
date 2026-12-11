@@ -98,7 +98,20 @@ OVERHEAD_REF_TYPES = {
     "contract_brokers_fee": "contract fees",
     "contract_sales_tax": "contract fees",
     "contract_reward": "courier contracts",
+    "contract_reward_deposited": "courier contracts",
+    "contract_reward_refund": "courier contracts",
     "gm_cash_transfer": "GM reimbursement",
+}
+
+# Journal entries tied to a contract_id that `contract_scopes` can route to a business scope
+# (planetary, invention, other, overhead) on both corporation and personal wallets.
+CONTRACT_SCOPE_REF_TYPES = {
+    "contract_reward": "courier contracts",
+    "contract_reward_deposited": "courier contracts",
+    "contract_reward_refund": "courier contracts",
+    "contract_brokers_fee": "contract fees",
+    "contract_brokers_fee_corp": "contract fees",
+    "contract_sales_tax": "contract fees",
 }
 
 # Journal entries that are a market order's listing cost. `market_provider_tax` is the SCC surcharge a
@@ -132,10 +145,13 @@ JOB_LOST = {"cancelled", "reverted"}
 
 @dataclass(frozen=True)
 class PlanetaryTypes:
-    """The planetary reference data the replay needs: every commodity (raw to tier 4) and the market
-    types that are command centres, which are bought to be planted and so cost the colonies."""
+    """The planetary reference data the replay needs: every commodity (raw to tier 4), the market
+    types that are command centres (bought to be planted and so cost the colonies), each commodity's
+    tier, and the SDE schematics used to back-flush factory (tier 3/4) input consumption."""
     commodities: frozenset = frozenset()
     command_centres: frozenset = frozenset()
+    tiers: Mapping[int, int] = field(default_factory=dict)
+    schematics: Mapping[int, tuple[float, tuple[tuple[int, float], ...]]] = field(default_factory=dict)
 
 
 def planetary_types(document: Mapping | None) -> PlanetaryTypes:
@@ -144,7 +160,25 @@ def planetary_types(document: Mapping | None) -> PlanetaryTypes:
         return PlanetaryTypes()
     centres = {int(level["type_id"]) for per_planet in (document.get("command_centers") or {}).values()
                for key, level in per_planet.items() if str(key) == "0" and level.get("type_id")}
-    return PlanetaryTypes(frozenset(int(t) for t in document.get("commodities") or {}), frozenset(centres))
+    raw_commodities = document.get("commodities") or {}
+    tiers = {int(t): int(row["tier"]) for t, row in raw_commodities.items()
+             if isinstance(row, Mapping) and row.get("tier") is not None}
+    schematics: dict[int, tuple[float, tuple[tuple[int, float], ...]]] = {}
+    for row in (document.get("schematics") or {}).values():
+        if not isinstance(row, Mapping):
+            continue
+        out = row.get("out") or {}
+        ins = row.get("in") or {}
+        if len(out) != 1 or not ins:
+            continue
+        out_id, out_qty = next(iter(out.items()))
+        if float(out_qty) <= 0:
+            continue
+        schematics[int(out_id)] = (
+            float(out_qty),
+            tuple((int(in_id), float(in_qty)) for in_id, in_qty in sorted(ins.items(), key=lambda p: int(p[0]))),
+        )
+    return PlanetaryTypes(frozenset(int(t) for t in raw_commodities), frozenset(centres), tiers, schematics)
 
 
 @dataclass
@@ -234,6 +268,8 @@ class Facts:
     # Planetary holdings polls, oldest first (`ledger_db.pi_polls`).
     pi_polls: list[dict] = field(default_factory=list)
     facility_history: list[dict] = field(default_factory=list)
+    # Explicit contract_id -> scope overrides (`ledger courier tag`).
+    contract_scopes: dict[int, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -255,10 +291,11 @@ class Book:
     daily_stock: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)  # day -> type -> (qty, cost)
     first_date: str | None = None
     last_date: str | None = None
-    # Planetary: the types our colonies made, every (date, type, units) of output, the first poll's
-    # moment (the baseline), and the newest poll's holdings per type with its moment.
+    # Planetary: the types our colonies made, every (date, type, units) of output, its back-flushed
+    # input cost when factory-made (tier 3/4), the first poll's moment (baseline), and newest holdings.
     planetary_products: set[int] = field(default_factory=set)
     colony_output: list[tuple[str, int, float]] = field(default_factory=list)
+    colony_output_costs: list[tuple[str, int, float, float, float]] = field(default_factory=list)
     planetary_since: str | None = None
     planetary_holdings: dict[int, int] = field(default_factory=dict)
     planetary_held_at: str | None = None
@@ -288,6 +325,10 @@ def load(conn: sqlite3.Connection) -> Facts:
         facility_history = production_store.histories(conn)
     except sqlite3.OperationalError:  # older read-only ledger
         facility_history = []
+    try:
+        contract_scopes = {cid: row["scope"] for cid, row in ledger_db.contract_scopes(conn).items()}
+    except sqlite3.OperationalError:  # older read-only ledger without contract_scopes
+        contract_scopes = {}
     return Facts(
         jobs=rows("SELECT * FROM jobs ORDER BY start_date, job_id"),
         transactions=rows("SELECT * FROM transactions ORDER BY date, transaction_id"),
@@ -298,6 +339,7 @@ def load(conn: sqlite3.Connection) -> Facts:
         internal_ids=internal,
         pi_polls=polls,
         facility_history=facility_history,
+        contract_scopes=contract_scopes,
     )
 
 
@@ -548,6 +590,17 @@ class _Replay:
                                           label=label, planet_id=planet))
                 if e["ref_type"] == "planetary_import_tax" and amount:
                     self.note("planetary_imports")
+            elif (e["ref_type"] in CONTRACT_SCOPE_REF_TYPES
+                  and e["context_id_type"] == "contract_id"
+                  and e["context_id"] in facts.contract_scopes):
+                tagged = facts.contract_scopes[e["context_id"]]
+                label = CONTRACT_SCOPE_REF_TYPES[e["ref_type"]]
+                if tagged in (SCOPE_PLANETARY, SCOPE_INVENTION, SCOPE_OTHER):
+                    book.entries.append(Entry(e["date"], "freight", tagged, amount, wallet=e["wallet"],
+                                              label=label))
+                else:
+                    book.entries.append(Entry(e["date"], "overhead", SCOPE_OVERHEAD, amount, wallet=e["wallet"],
+                                              label=label))
             elif kind == "corp" and e["ref_type"] in OVERHEAD_REF_TYPES:
                 book.entries.append(Entry(e["date"], "overhead", SCOPE_OVERHEAD, amount, wallet=e["wallet"],
                                           label=OVERHEAD_REF_TYPES[e["ref_type"]]))
@@ -621,10 +674,57 @@ class _Replay:
             return SCOPE_PLANETARY
         return SCOPE_DISPOSAL
 
+    def _consume_planetary_inputs(self, output_id: int, qty: float,
+                                  seen: tuple[int, ...] = ()) -> tuple[float, float]:
+        """Back-flush SDE schematic inputs for factory PI output (tier 3/4): (total ISK, opening ISK).
+
+        For a tier-4 product made on a single-planet P2->P4 factory (e.g. Sterile Conduits), its
+        tier-3 intermediates (Smartfab Units, Vaccines) never enter a hangar pool, so any quantity not
+        present in the tier-3 pool expands one step down into its tier-2 inputs. Tier-0 raw materials
+        are extracted at zero cost."""
+        schematic = self.planetary.schematics.get(output_id)
+        if schematic is None or qty <= 0 or output_id in seen:
+            return 0.0, 0.0
+        out_qty, inputs = schematic
+        scale = qty / out_qty
+        total_cost = 0.0
+        total_opening = 0.0
+        trail = seen + (output_id,)
+        for in_id, in_qty in inputs:
+            need = in_qty * scale
+            in_tier = self.planetary.tiers.get(in_id)
+            if in_tier == 0:
+                continue
+            if (in_tier is not None and in_tier >= 3
+                    and in_id in self.planetary.schematics and in_id not in trail):
+                have = min(self.book.pool("item", in_id).qty, need)
+                if have > 0:
+                    c, op = self._draw(in_id, have)
+                    total_cost += c
+                    total_opening += op
+                short = need - have
+                if short > 1e-9:
+                    c, op = self._consume_planetary_inputs(in_id, short, trail)
+                    total_cost += c
+                    total_opening += op
+            else:
+                c, op = self._draw(in_id, need)
+                total_cost += c
+                total_opening += op
+        return total_cost, total_opening
+
     def _on_output(self, date, payload, *_):
         type_id, qty = payload
-        self.book.pool("item", type_id).add(qty, 0.0)
-        self.book.colony_output.append((date, type_id, qty))
+        tier = self.planetary.tiers.get(type_id)
+        if tier is not None and tier >= 3 and type_id in self.planetary.schematics:
+            cost, opening = self._consume_planetary_inputs(type_id, qty)
+            self.book.pool("item", type_id).add(qty, cost)
+            self.book.colony_output.append((date, type_id, qty))
+            self.book.colony_output_costs.append((date, type_id, qty, cost, opening))
+            self.note("planetary_factory_costed", int(round(qty)))
+        else:
+            self.book.pool("item", type_id).add(qty, 0.0)
+            self.book.colony_output.append((date, type_id, qty))
 
     def _on_trade(self, date, t, *_):
         value = t["quantity"] * t["unit_price"]
@@ -819,9 +919,9 @@ def period_key(date: str, by: str) -> str:
     return "total"
 
 
-_PNL_LINES = ("revenue", "sales_tax", "broker_fees", "cogs", "cogs_opening_stock", "customs", "setup")
+_PNL_LINES = ("revenue", "sales_tax", "broker_fees", "cogs", "cogs_opening_stock", "customs", "setup", "freight")
 _ENTRY_LINE = {"revenue": "revenue", "sales_tax": "sales_tax", "broker_fee": "broker_fees", "cogs": "cogs",
-               "customs": "customs", "setup": "setup"}
+               "customs": "customs", "setup": "setup", "freight": "freight"}
 _SCOPES = (SCOPE_INVENTION, SCOPE_OTHER, SCOPE_DISPOSAL, SCOPE_PLANETARY)
 
 
@@ -857,7 +957,7 @@ def pnl(book: Book, since: str | None = None, until: str | None = None, by: str 
         for scope in _SCOPES:
             lines = row[scope]
             lines["gross_profit"] = (lines["revenue"] + lines["sales_tax"] + lines["broker_fees"] + lines["cogs"]
-                                     + lines["customs"] + lines["setup"])
+                                     + lines["customs"] + lines["setup"] + lines["freight"])
         # Total profitability is invention plus other; disposal (pre-existing stock no job of ours
         # ever made) is reported in its own scope above but never folded in here.
         row["total"] = {line: row[SCOPE_INVENTION][line] + row[SCOPE_OTHER][line]
@@ -902,9 +1002,15 @@ def products(book: Book, since: str | None = None, until: str | None = None, sco
     for date, type_id, qty in book.colony_output:
         if _in(date, since, until):
             row(type_id, SCOPE_PLANETARY)["built"] += qty
+    for date, type_id, _qty, cost, opening in book.colony_output_costs:
+        if _in(date, since, until):
+            r = row(type_id, SCOPE_PLANETARY)
+            r["build_cost"] += cost
+            r["materials"] += cost
+            r["opening_stock"] += opening
     for e in book.entries:
         if (e.type_id is None or e.scope == SCOPE_OVERHEAD or e.kind not in _ENTRY_LINE
-                or e.kind in ("customs", "setup") or not _in(e.date, since, until)):
+                or e.kind in ("customs", "setup", "freight") or not _in(e.date, since, until)):
             continue
         r = row(e.type_id, e.scope)
         if e.kind == "revenue":
@@ -922,7 +1028,8 @@ def products(book: Book, since: str | None = None, until: str | None = None, sco
             continue
         if not r["built"] and not r["sold"]:
             continue
-        r["unit_cost"] = (r["build_cost"] / r["built"] if r["built"] and r["scope"] != SCOPE_PLANETARY
+        r["unit_cost"] = (r["build_cost"] / r["built"]
+                          if r["built"] and (r["scope"] != SCOPE_PLANETARY or r["build_cost"] > 0)
                           else None)
         r["profit"] = r["revenue"] + r["sales_tax"] + r["broker_fees"] + r["cogs"]
         r["net_per_unit"] = ((r["revenue"] + r["sales_tax"] + r["broker_fees"]) / r["sold"]
@@ -940,7 +1047,8 @@ def markets(book: Book, since: str | None = None, until: str | None = None) -> l
     broker fee lands where the order was placed, so a station can carry fees before its first sale."""
     rows: dict[int | None, dict] = {}
     for e in book.entries:
-        if e.scope not in (SCOPE_INVENTION, SCOPE_OTHER) or not _in(e.date, since, until):
+        if (e.scope not in (SCOPE_INVENTION, SCOPE_OTHER) or e.kind not in ("revenue", "sales_tax", "broker_fee", "cogs")
+                or not _in(e.date, since, until)):
             continue
         r = rows.setdefault(e.location_id, {
             "location_id": e.location_id, "sold": 0.0, "sales": 0, "types": set(), "revenue": 0.0,

@@ -86,6 +86,9 @@ CORE_SCHEMA = Schema("core", (CORE_V1,), ("meta",))
 # What a note can be. A to-do is the only kind with a status: open until `done` closes it.
 NOTE_KINDS = ("update", "decision", "todo", "incident", "analysis")
 
+# Business scopes a courier contract can be attributed to (`ledger courier tag`).
+CONTRACT_SCOPES = ("planetary", "invention", "other", "overhead")
+
 
 def db_path(create: bool = True) -> str:
     """The ledger file; create=False resolves the path without touching disk."""
@@ -473,3 +476,84 @@ def pi_polls(conn: sqlite3.Connection) -> list[dict]:
         poll["listed"][r["type_id"]] = r["listed"]
         poll["holdings"][r["type_id"]] = r["held"] + r["listed"]
     return sorted(polls.values(), key=lambda p: (p["as_of"], p["ts"]))
+
+
+def set_contract_scope(conn: sqlite3.Connection, contract_id: int, scope: str,
+                       note: str = "", recorded_at: str = "") -> dict:
+    """Attribute a contract id to a business scope (`planetary`, `invention`, `other`, `overhead`)."""
+    if scope not in CONTRACT_SCOPES:
+        raise ValueError(f"unknown contract scope {scope!r} (expected {', '.join(CONTRACT_SCOPES)})")
+    cid = int(contract_id)
+    conn.execute("INSERT INTO contract_scopes (contract_id, scope, note, recorded_at) VALUES (?, ?, ?, ?) "
+                 "ON CONFLICT (contract_id) DO UPDATE SET scope = excluded.scope, note = excluded.note, "
+                 "recorded_at = excluded.recorded_at", (cid, scope, note or "", recorded_at))
+    return {"contract_id": cid, "scope": scope, "note": note or "", "recorded_at": recorded_at}
+
+
+def delete_contract_scope(conn: sqlite3.Connection, contract_id: int) -> bool:
+    """Remove a contract id's scope tag; returns True when a row was deleted."""
+    cur = conn.execute("DELETE FROM contract_scopes WHERE contract_id = ?", (int(contract_id),))
+    return cur.rowcount > 0
+
+
+def contract_scopes(conn: sqlite3.Connection) -> dict[int, dict]:
+    """Every tagged contract id: {contract_id: {contract_id, scope, note, recorded_at}}."""
+    return {int(r["contract_id"]): dict(r)
+            for r in conn.execute("SELECT contract_id, scope, note, recorded_at FROM contract_scopes")}
+
+
+_COURIER_REWARD_REFS = ("contract_reward", "contract_reward_deposited", "contract_reward_refund")
+_COURIER_FEE_REFS = ("contract_brokers_fee", "contract_brokers_fee_corp", "contract_sales_tax")
+
+
+def courier_contracts(conn: sqlite3.Connection, since: str | None = None,
+                      untagged_only: bool = False, limit: int | None = None) -> list[dict]:
+    """Courier contracts seen in the journal, newest first, joined with any `contract_scopes` tag."""
+    try:
+        tags = contract_scopes(conn)
+    except sqlite3.OperationalError:
+        tags = {}
+    all_refs = _COURIER_REWARD_REFS + _COURIER_FEE_REFS
+    placeholders = ",".join("?" for _ in all_refs)
+    rows = conn.execute(
+        f"SELECT wallet, date, ref_type, amount, context_id FROM journal "
+        f"WHERE context_id_type = 'contract_id' AND context_id IS NOT NULL "
+        f"AND ref_type IN ({placeholders}) ORDER BY date DESC, id DESC",
+        all_refs,
+    ).fetchall()
+    by_id: dict[int, dict] = {}
+    for r in rows:
+        cid = int(r["context_id"])
+        rec = by_id.setdefault(cid, {
+            "contract_id": cid, "wallet": r["wallet"], "date": r["date"],
+            "reward": 0.0, "fees": 0.0, "has_reward": False,
+        })
+        if r["date"] > rec["date"]:
+            rec["date"] = r["date"]
+        amt = float(r["amount"] or 0.0)
+        if r["ref_type"] in _COURIER_REWARD_REFS:
+            rec["reward"] += amt
+            rec["has_reward"] = True
+        else:
+            rec["fees"] += amt
+    out = []
+    for cid, rec in by_id.items():
+        tag = tags.get(cid)
+        if not rec["has_reward"] and tag is None:
+            continue
+        if since and rec["date"] < since:
+            continue
+        if untagged_only and tag is not None:
+            continue
+        out.append({
+            "contract_id": cid,
+            "date": rec["date"],
+            "wallet": rec["wallet"],
+            "reward": rec["reward"],
+            "fees": rec["fees"],
+            "total": rec["reward"] + rec["fees"],
+            "scope": tag["scope"] if tag else None,
+            "note": tag["note"] if tag else "",
+        })
+    out.sort(key=lambda r: (r["date"], r["contract_id"]), reverse=True)
+    return out[:limit] if limit is not None else out

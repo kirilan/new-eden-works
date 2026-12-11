@@ -298,6 +298,7 @@ trade plugin: a ledger created without it has none of them.
 | `book_snapshots` | `location_id`, `type_id`, `ts`, `polled_at`, `best_sell`, `best_buy`, `sell_units`, `sell_orders`, `buy_units`, `buy_orders`, `sell_units_1pct`, `sell_units_5pct`, `our_sell_units`, `our_best_sell` |
 | `watchlist` | `type_id`, `mode`, `changed` |
 | `stock_snapshots` | `ts`, `type_id`, `class`, `held`, `listed`, `unit_cost`, `unit_market` |
+| `contract_scopes` | `contract_id`, `scope`, `note`, `recorded_at` |
 | `pi_polls` | `ts`, `as_of`, `sources` |
 | `pi_holdings` | `ts`, `type_id`, `held`, `listed` |
 | `production_rounds` | `id`, `site`, `title`, `created_at`, `closed_at`, `document` |

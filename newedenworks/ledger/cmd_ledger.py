@@ -49,6 +49,8 @@ NOTES = {
     "invention_without_outcome": "{n:,} delivered invention jobs carry no outcome yet",
     "planetary_imports": "{n:,} planetary import tax charges: goods imported to a colony are not carried into "
                          "what it makes, so that output is costed at 0 and its profit is overstated",
+    "planetary_factory_costed": "{n:,} units of tier-3/4 planetary factory output were costed by back-flushing "
+                                "their SDE schematic inputs (P2/P1 weighted-average pools)",
     "planetary_goods_consumed": "{n:,} units of planetary commodities were used by our jobs; colony output is "
                                 "read off holdings and may be understated by up to that much",
 }
@@ -183,8 +185,9 @@ def _state(conn):
     if facts.pi_polls:
         header["notes"].append(
             f"colony output is read off {len(facts.pi_polls):,} planetary holdings polls since "
-            f"{book.planetary_since}: what was held at the first is pre-existing stock, and output carries no "
-            f"cost - customs and colony construction are booked to the planetary line when paid")
+            f"{book.planetary_since}: what was held at the first is pre-existing stock; extraction output "
+            f"(T1/T2) carries no cost, while factory output (T3/T4) back-flushes SDE schematic inputs - "
+            f"customs, construction and tagged couriers are booked to the planetary line when paid")
     if not recipes:
         header["warnings"].append("blueprint recipes unavailable - run: neworks update-data")
     if not invention["blueprints"]:
@@ -259,7 +262,9 @@ _STATEMENT = (("revenue", "revenue"), ("sales tax", "sales_tax"), ("broker fees"
 _PLANETARY_STATEMENT = (("revenue", "revenue"), ("sales tax", "sales_tax"), ("broker fees", "broker_fees"),
                         ("cost of goods sold", "cogs"), ("  of which opening stock at market", "cogs_opening_stock"),
                         ("customs (export and import tax)", "customs"),
-                        ("colony construction and command centres", "setup"), ("planetary profit", "gross_profit"))
+                        ("colony construction and command centres", "setup"),
+                        ("freight (courier contracts)", "freight"),
+                        ("planetary profit", "gross_profit"))
 
 
 def cmd_pnl(args) -> int:
@@ -446,15 +451,16 @@ def cmd_planetary(args) -> int:
                                                        for label, key in _PLANETARY_STATEMENT]))
         if periods:
             lines.append("")
-            lines.append(render.table(["period", "revenue", "tax + fees", "customs", "construction", "profit"], [
+            lines.append(render.table(["period", "revenue", "tax + fees", "cogs", "customs", "setup", "freight", "profit"], [
                 [r["period"], _compact(r["revenue"]), _compact(r["sales_tax"] + r["broker_fees"]),
-                 _compact(r["customs"]), _compact(r["setup"]), _compact(r["gross_profit"])] for r in periods]))
+                 _compact(r["cogs"]), _compact(r["customs"]), _compact(r["setup"]), _compact(r["freight"]),
+                 _compact(r["gross_profit"])] for r in periods]))
         if doc["products"]:
             lines.append("")
             lines.append("products (colony output and its sales):")
-            lines.append(render.table(["product", "output", "sold", "net/unit", "revenue", "profit"], [
-                [r["type_name"] or f"type {r['type_id']}", f"{r['built']:,.0f}", f"{r['sold']:,.0f}",
-                 _compact(r["net_per_unit"]), _compact(r["revenue"]), _compact(r["profit"])]
+            lines.append(render.table(["product", "output", "cost/u", "sold", "net/unit", "revenue", "profit"], [
+                [r["type_name"] or f"type {r['type_id']}", f"{r['built']:,.0f}", _compact(r["unit_cost"]),
+                 f"{r['sold']:,.0f}", _compact(r["net_per_unit"]), _compact(r["revenue"]), _compact(r["profit"])]
                 for r in doc["products"]]))
         if doc["planets"]:
             lines.append("")
@@ -794,14 +800,68 @@ def cmd_progress(args) -> int:
         return 0
 
 
+def cmd_courier(args) -> int:
+    action = args.courier_action
+    if action is None:
+        print("usage: neworks ledger courier {list,tag,untag} [--help]", file=sys.stderr)
+        return 2
+    with contextlib.closing(_open()) as conn:
+        if action == "tag":
+            now = _utc_now()
+            rows = []
+            with conn:
+                for cid in args.contract_ids:
+                    rows.append(ledger_db.set_contract_scope(conn, cid, args.scope, args.note, now))
+            if args.json:
+                print(json.dumps({"tagged": rows}, indent=2))
+            else:
+                for r in rows:
+                    suffix = f" ({r['note']})" if r["note"] else ""
+                    print(f"contract {r['contract_id']} -> {r['scope']}{suffix}")
+            return 0
+        if action == "untag":
+            removed = []
+            with conn:
+                for cid in args.contract_ids:
+                    if ledger_db.delete_contract_scope(conn, cid):
+                        removed.append(cid)
+            if args.json:
+                print(json.dumps({"untagged": removed}, indent=2))
+            elif removed:
+                print(f"untagged contract(s): {', '.join(map(str, removed))}")
+            else:
+                print("no matching contract tags found")
+            return 0
+        rows = ledger_db.courier_contracts(conn, since=args.since, untagged_only=args.untagged, limit=args.limit)
+        char_ids = {int(r["wallet"].split(":")[1]) for r in rows
+                    if r["wallet"].startswith("char:") and r["wallet"].split(":")[1].isdigit()}
+        names = _names(_client(), char_ids) if char_ids else {}
+        for r in rows:
+            parts = r["wallet"].split(":")
+            r["owner_name"] = (names.get(int(parts[1]), r["wallet"])
+                               if parts[0] == "char" and len(parts) >= 2 and parts[1].isdigit()
+                               else r["wallet"])
+        if args.json:
+            print(json.dumps({"couriers": rows}, indent=2))
+            return 0
+        if not rows:
+            print("no courier contracts match")
+            return 0
+        table = [[str(r["contract_id"]), r["date"][:16].replace("T", " "), r["owner_name"],
+                  _compact(r["reward"]), _compact(r["fees"]), r["scope"] or "-", r["note"] or ""]
+                 for r in rows]
+        print(render.table(["contract_id", "when (UTC)", "owner", "reward", "fees", "scope", "note"], table))
+        return 0
+
+
 def cmd_ledger(args) -> int:
     handler = {"sync": cmd_sync, "pnl": cmd_pnl, "products": cmd_products, "markets": cmd_markets,
-               "invention": cmd_invention, "planetary": cmd_planetary,
+               "invention": cmd_invention, "planetary": cmd_planetary, "courier": cmd_courier,
                "inventory": cmd_inventory, "note": cmd_note, "progress": cmd_progress,
                "sql": ledger_query.cmd_sql, "schema": ledger_query.cmd_schema}.get(args.ledger_action)
     if handler is None:
-        print("usage: neworks ledger {sync,pnl,products,markets,invention,planetary,inventory,note,progress,"
-              "sql,schema} "
+        print("usage: neworks ledger {sync,pnl,products,markets,invention,planetary,courier,inventory,note,"
+              "progress,sql,schema} "
               "[--help]",
               file=sys.stderr)
         return 2
