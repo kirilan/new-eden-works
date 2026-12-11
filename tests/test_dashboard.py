@@ -423,7 +423,8 @@ class PanelTests(unittest.TestCase):
             {"title": "Rollout Tracker", "panels": [], "slug": "rollout-tracker", "url": "pages/rollout-tracker"},
             {"title": "Notes Page", "panels": [], "slug": "custom_slug", "url": "pages/custom_slug"},
         ], doc["layout"]["pages"])
-        self.assertNotIn(abs_page, json.dumps(doc))
+        # json.dumps escapes backslashes, so search for the path as JSON would spell it.
+        self.assertNotIn(json.dumps(abs_page)[1:-1], json.dumps(doc))
         static_map = panels.static_pages(cfg)
         self.assertEqual(os.path.normpath(abs_page), static_map["rollout-tracker"])
         self.assertTrue(static_map["custom_slug"].endswith(os.path.join("pages", "notes.html")))
