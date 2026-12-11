@@ -284,6 +284,28 @@ def stock_fragment(stock: Mapping | None, names: Callable[[Iterable[int]], Mappi
     return {"stockpile": stock}
 
 
+def ledger_overview_fragment(*, cutover: str | None, last_sync: str | None, counts: Mapping[str, int],
+                           sources: Iterable[Mapping], open_todos: Iterable[Mapping],
+                           notes: Iterable[Mapping]) -> dict:
+    """The `ledger.notes` panel: ledger database health, open to-dos and recent notes."""
+    def _note_row(row: Mapping) -> dict:
+        return {"id": row.get("id"), "ts": row.get("ts"), "kind": row.get("kind"),
+                "title": row.get("title") or "", "body": row.get("body") or "",
+                "status": row.get("status"), "closed_at": row.get("closed_at"),
+                "source": row.get("source")}
+    return {
+        "ledger_overview": {
+            "cutover": cutover,
+            "last_sync": last_sync,
+            "counts": dict(counts),
+            "sources": [{"source": s.get("source"), "synced_at": s.get("synced_at"),
+                         "oldest": s.get("oldest"), "newest": s.get("newest")} for s in sources],
+            "open_todos": [_note_row(r) for r in open_todos],
+            "notes": [_note_row(r) for r in notes],
+        }
+    }
+
+
 def document(book: ledger.Book, header: Mapping, *, since: str, now: str, today: date,
              names: Callable[[Iterable[int]], Mapping[int, str]],
              status: Mapping | None = None, status_error: str | None = None,

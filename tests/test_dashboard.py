@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -15,9 +17,9 @@ import urllib.request
 from datetime import date, datetime, timezone
 from unittest import mock
 
-from newedenworks import cmd_dashboard, dashboard, panels, registry
+from newedenworks import cmd_dashboard, dashboard, ledger_db, panels, registry
 from newedenworks.plugin import API_VERSION, Panel, Plugin
-from newedenworks.ledger import engine as ledger
+from newedenworks.ledger import engine as ledger, panels as ledger_panels
 
 from .test_ledger import (CHAR, MINERAL, P2_GOOD, PART, PERSONAL, PLANET, T1_BP, T2_BP, T2_ITEM, copy, facts, job,
                           journal, pi_replay, poll, replay, stamp, tx)
@@ -296,6 +298,22 @@ class ServerTests(unittest.TestCase):
         self.state.last_attempt = cmd_dashboard.time.monotonic()      # as the thread does when it starts
         self.assertEqual(429, self.get("/api/refresh", method="POST")[0])
 
+    def test_configured_static_subpages_are_served_by_allowlisted_slug(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            html_file = os.path.join(tmp, "tracker.html")
+            with open(html_file, "wb") as fh:
+                fh.write(b"<!doctype html><title>Tracker</title><h1>Todo Tracker</h1>")
+            missing_file = os.path.join(tmp, "missing.html")
+            pages_map = {"my-tracker": html_file, "gone": missing_file}
+            with mock.patch.object(cmd_dashboard, "_static_pages", return_value=pages_map):
+                code, kind, body = self.get("/pages/my-tracker")
+                self.assertEqual((200, "text/html; charset=utf-8"), (code, kind))
+                self.assertIn(b"Todo Tracker", body)
+                self.assertEqual(404, self.get("/pages/unknown")[0])
+                self.assertEqual(404, self.get("/pages/gone")[0])
+                self.assertEqual(404, self.get("/pages/my-tracker/extra")[0])
+                self.assertEqual(404, self.get("/pages/../etc/passwd")[0])
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -385,4 +403,55 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(loaded.provider(("dashboard",)), "dashboard")
         self.assertEqual(loaded.job("dashboard")[1], "dashboard")
         self.assertEqual(loaded.hook("ledger.sync_if_due").__name__, "sync_if_due")
+
+    def test_static_subpages_validate_layout_and_never_leak_paths(self):
+        loaded = registry.load([demo_plugin(Panel("demo.a", "A", "kpi", data=lambda ctx: {}))], enabled=None)
+        cfg = {"pages": [
+            {"title": "Main", "panels": ["demo.a"]},
+            {"title": "Rollout Tracker", "file": "/tmp/rollout.html"},
+            {"title": "Notes Page", "slug": "custom_slug", "file": "pages/notes.html"},
+        ]}
+        self.assertEqual([], panels.validate(cfg))
+        pages, notes = panels.layout(loaded, cfg)
+        self.assertEqual([], notes)
+        self.assertEqual("rollout-tracker", pages[1]["slug"])
+        self.assertEqual("custom_slug", pages[2]["slug"])
+        doc = panels.document(loaded, pages, notes, {}, generated="now", refresh_minutes=60)
+        self.assertEqual([
+            {"title": "Main", "panels": ["demo.a"]},
+            {"title": "Rollout Tracker", "panels": [], "slug": "rollout-tracker", "url": "pages/rollout-tracker"},
+            {"title": "Notes Page", "panels": [], "slug": "custom_slug", "url": "pages/custom_slug"},
+        ], doc["layout"]["pages"])
+        self.assertNotIn("/tmp/rollout.html", json.dumps(doc))
+        static_map = panels.static_pages(cfg)
+        self.assertEqual(os.path.normpath("/tmp/rollout.html"), static_map["rollout-tracker"])
+        self.assertTrue(static_map["custom_slug"].endswith(os.path.join("pages", "notes.html")))
+        # Validation errors: both panels and file, bad slug, duplicate slug
+        self.assertEqual(1, len(panels.validate({"pages": [{"title": "x", "panels": ["a.b"], "file": "/a.html"}]})))
+        self.assertEqual(1, len(panels.validate({"pages": [{"title": "x", "slug": "../bad", "file": "/a.html"}]})))
+        self.assertEqual(1, len(panels.validate({"pages": [
+            {"title": "Same", "file": "/a.html"}, {"title": "Same", "file": "/b.html"}]})))
+
+    def test_ledger_notes_panel_returns_counts_sources_todos_and_notes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, "ledger.sqlite3")
+            conn = ledger_db.connect(db)
+            with conn:
+                ledger_db.set_meta(conn, "cutover", "2026-09-01")
+                ledger_db.set_meta(conn, "last_sync", stamp(9))
+                ledger_db.log_sync(conn, "char:1:jobs", stamp(9), 10, 2, stamp(1), stamp(9))
+                todo_open = ledger_db.add_note(conn, stamp(8), "todo", "Open task", "Do step 1")
+                todo_done = ledger_db.add_note(conn, stamp(7), "todo", "Closed task", "Done")
+                ledger_db.close_note(conn, todo_done, stamp(8))
+                ledger_db.add_note(conn, stamp(9), "decision", "Pick strategy", "Details here")
+            conn.close()
+            ctx = panels.PanelContext(registry=None, **self.ctx_args())
+            with mock.patch.object(ledger_panels.cmd_ledger, "_open", side_effect=lambda: ledger_db.connect(db)):
+                frag = ledger_panels.notes_data(ctx)
+            lo = frag["ledger_overview"]
+            self.assertEqual(("2026-09-01", stamp(9)), (lo["cutover"], lo["last_sync"]))
+            self.assertEqual((3, 1), (lo["counts"]["notes"], lo["counts"]["open_todos"]))
+            self.assertEqual([todo_open], [t["id"] for t in lo["open_todos"]])
+            self.assertEqual(["Pick strategy", "Open task", "Closed task"], [n["title"] for n in lo["notes"]])
+            self.assertEqual("char:1:jobs", lo["sources"][0]["source"])
 

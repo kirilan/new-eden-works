@@ -70,7 +70,19 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
 .spacer { flex: 1; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0 0 12px; font-size: 13px; color: var(--text-secondary); }
 .filters label { display: inline-flex; gap: 6px; align-items: center; }
-.filters select { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); border-radius: 8px; padding: 5px 8px; font: inherit; max-width: 100%; }
+.filters select, .filters input[type="search"] { border: 1px solid var(--border); background: var(--surface-1); color: var(--text-primary); border-radius: 8px; padding: 5px 8px; font: inherit; max-width: 100%; }
+.note-list { display: flex; flex-direction: column; gap: 8px; }
+.note-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; background: var(--page); }
+.note-item summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; color: var(--text-primary); margin: 0; font-size: 13px; }
+.note-item summary::-webkit-details-marker { display: none; }
+.note-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text-muted); }
+.note-title { font-weight: 600; flex: 1; min-width: 180px; }
+.note-when { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.note-body { margin: 8px 0 2px; padding-top: 8px; border-top: 1px solid var(--grid); white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.45; color: var(--text-secondary); overflow-x: auto; }
+.note-hint { margin-top: 6px; font-size: 11px; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.subpage-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.subpage-frame { width: 100%; border: 0; display: block; min-height: 600px; background: transparent; }
+.btn-link { text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .grid2 > .card { margin-bottom: 0; min-width: 0; }
@@ -281,6 +293,49 @@ footer ul { margin: 4px 0; padding-left: 18px; }
     <div class="scroll" id="table-orders"></div>
   </section>
   </div>
+
+  <div class="panel" data-panel="ledger.notes">
+  <section class="card">
+    <h2>Ledger overview</h2>
+    <p class="sub" id="ledger-sub">Stored ledger history, sync health and open to-dos.</p>
+    <div class="hero" id="ledger-tiles"></div>
+    <details><summary id="ledger-sources-summary">Sync sources</summary><div class="scroll" id="table-ledger-sources"></div></details>
+  </section>
+
+  <section class="card">
+    <h2>Open to-dos</h2>
+    <p class="sub" id="todos-sub">Open to-dos from the ledger; close with <code>neworks ledger note done ID</code>.</p>
+    <div id="ledger-todos" class="note-list"></div>
+  </section>
+
+  <section class="card">
+    <h2>Recent ledger notes</h2>
+    <p class="sub" id="notes-sub">Decisions, analyses, updates and incidents stored in the ledger.</p>
+    <div class="filters">
+      <label>Kind
+        <select id="notes-kind">
+          <option value="">All kinds</option>
+          <option value="decision">decision</option>
+          <option value="analysis">analysis</option>
+          <option value="update">update</option>
+          <option value="todo">todo</option>
+          <option value="incident">incident</option>
+        </select>
+      </label>
+      <label>Search <input type="search" id="notes-search" placeholder="Filter title or body…"></label>
+      <span id="notes-count" class="muted"></span>
+    </div>
+    <div id="ledger-notes" class="note-list"></div>
+  </section>
+  </div>
+
+  <div id="subpage-host" hidden>
+    <div class="subpage-bar">
+      <h2 id="subpage-title"></h2>
+      <a class="btn btn-link" id="subpage-link" href="#" target="_blank" rel="noopener">Open standalone ↗</a>
+    </div>
+    <iframe id="subpage-frame" class="subpage-frame" title="Dashboard subpage"></iframe>
+  </div>
 </main>
 <footer id="footer"></footer>
 <div id="tooltip" role="tooltip"></div>
@@ -290,7 +345,7 @@ footer ul { margin: 4px 0; padding-left: 18px; }
 const SVGNS = "http://www.w3.org/2000/svg";
 const state = { doc: null, range: "30d", grain: "days", page: 0 };
 // The built-in panels, for a document from before panels (no layout): every one of them is shown.
-const BUILT_IN = ["ledger.profit", "ledger.planetary", "planetary.colonies", "ledger.stockpile", "industry.slots", "trade.orders"];
+const BUILT_IN = ["ledger.profit", "ledger.planetary", "planetary.colonies", "ledger.stockpile", "industry.slots", "trade.orders", "ledger.notes"];
 const POLL_MS = 5 * 60 * 1000;
 
 // ---------- formatting ----------
@@ -574,18 +629,77 @@ function panelNode(id, info) {
   }
   return node;
 }
+function syncSubpageThemeAndSize(frame) {
+  try {
+    const doc = frame.contentDocument;
+    if (!doc || !doc.documentElement) return;
+    const cs = getComputedStyle(document.documentElement);
+    const root = doc.documentElement.style;
+    const map = [
+      ["--background", "--page"], ["--foreground", "--text-primary"], ["--card", "--surface-1"],
+      ["--secondary", "--wash"], ["--border", "--border"], ["--muted", "--text-muted"],
+      ["--muted-foreground", "--text-secondary"], ["--primary", "--series-1"],
+      ["--success", "--good"], ["--warning", "--warning"], ["--destructive", "--critical"],
+    ];
+    for (const [dst, src] of map) {
+      const val = cs.getPropertyValue(src).trim();
+      if (val) root.setProperty(dst, val);
+    }
+    const h = Math.max(doc.documentElement.scrollHeight, doc.body ? doc.body.scrollHeight : 0, 480);
+    frame.style.height = (h + 24) + "px";
+  } catch (e) { /* ignore cross-origin or unloaded frame */ }
+}
+
+const subpageFrame = document.getElementById("subpage-frame");
+subpageFrame.addEventListener("load", () => {
+  syncSubpageThemeAndSize(subpageFrame);
+  try {
+    const doc = subpageFrame.contentDocument;
+    if (doc && doc.body && typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => syncSubpageThemeAndSize(subpageFrame)).observe(doc.body);
+    }
+  } catch (e) { /* ignore */ }
+});
+
 function arrangePanels(d) {
   const layout = layoutOf(d), pages = layout.pages;
+  const hashMatch = (location.hash || "").match(/^#page=([^&]+)/);
+  if (hashMatch) {
+    const want = decodeURIComponent(hashMatch[1]).toLowerCase();
+    const idx = pages.findIndex(p => (p.slug && p.slug.toLowerCase() === want) || (p.title && p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") === want));
+    if (idx >= 0) state.page = idx;
+  }
   if (state.page >= pages.length) state.page = 0;
   const nav = document.getElementById("pages");
   nav.hidden = pages.length < 2;
   nav.replaceChildren();
   pages.forEach((p, i) => {
     const b = el("button", { type: "button", "aria-pressed": String(i === state.page), text: p.title || `Page ${i + 1}` });
-    b.addEventListener("click", () => { state.page = i; try { localStorage.setItem("page", String(i)); } catch (e) { /* not remembered */ } render(); });
+    b.addEventListener("click", () => {
+      state.page = i;
+      try { localStorage.setItem("page", String(i)); } catch (e) { /* not remembered */ }
+      if (location.hash.startsWith("#page=")) history.replaceState(null, "", location.pathname + location.search);
+      render();
+    });
     nav.append(b);
   });
-  const shown = pages[state.page].panels, main = document.querySelector("main");
+  const current = pages[state.page] || { panels: [] };
+  const subHost = document.getElementById("subpage-host");
+  if (current.url) {
+    for (const node of document.querySelectorAll(".panel[data-panel]")) node.hidden = true;
+    subHost.hidden = false;
+    document.getElementById("subpage-title").textContent = current.title || current.slug || "Subpage";
+    document.getElementById("subpage-link").setAttribute("href", current.url);
+    if (subpageFrame.dataset.loadedUrl !== current.url) {
+      subpageFrame.dataset.loadedUrl = current.url;
+      subpageFrame.src = current.url;
+    } else {
+      syncSubpageThemeAndSize(subpageFrame);
+    }
+    return new Set();
+  }
+  subHost.hidden = true;
+  const shown = current.panels || [], main = document.querySelector("main");
   const active = new Set(shown);
   for (const node of document.querySelectorAll(".panel[data-panel]")) node.hidden = !active.has(node.dataset.panel);
   for (const id of shown) {
@@ -715,6 +829,7 @@ function render() {
   if (has("ledger.stockpile")) renderStock(d.stockpile || { goods: [], materials: [], error: "this server predates stock tracking" });
   if (has("industry.slots") && d.jobs) renderJobs(d.jobs);
   if (has("trade.orders") && d.orders) renderOrders(d.orders);
+  if (has("ledger.notes")) renderLedgerNotes(d.ledger_overview || null);
 
   const f = clear("footer");
   if (!has("ledger.profit")) return;
@@ -1003,6 +1118,87 @@ for (const [id, key] of [["orders-location", "location"], ["orders-owner", "owne
     if (state.doc && state.doc.orders) renderOrders(state.doc.orders);
   });
 }
+
+// ---------- ledger notes & overview ----------
+const NOTE_PILL = {
+  decision: ["series-1", "◆", "decision"],
+  analysis: ["good", "●", "analysis"],
+  update: ["text-muted", "•", "update"],
+  todo: ["warning", "□", "todo"],
+  incident: ["critical", "!", "incident"],
+};
+const noteFilter = { kind: "", search: "" };
+
+function noteCard(n, showDoneHint) {
+  const st = NOTE_PILL[n.kind] || ["text-muted", "•", n.kind || "note"];
+  const label = n.kind === "todo" && n.status === "done" ? ["good", "✓", "todo done"] : st;
+  const sum = el("summary", {},
+    el("span", { class: "note-id", text: `#${n.id}` }),
+    pill(...label),
+    el("span", { class: "note-title", text: n.title || "(untitled)" }),
+    el("span", { class: "note-when", title: n.ts || "", text: n.ts ? when(n.ts) : "–" }));
+  const box = el("details", { class: "note-item" }, sum);
+  if (n.body) box.append(el("pre", { class: "note-body", text: n.body }));
+  if (showDoneHint) box.append(el("div", { class: "note-hint", text: `Close via CLI: neworks ledger note done ${n.id}` }));
+  return box;
+}
+
+function renderLedgerNotes(lo) {
+  const tiles = clear("ledger-tiles"), todosBox = clear("ledger-todos"), notesBox = clear("ledger-notes");
+  if (!lo) {
+    todosBox.append(el("div", { class: "empty", text: "Ledger overview unavailable on this server." }));
+    return;
+  }
+  const c = lo.counts || {};
+  document.getElementById("ledger-sub").textContent =
+    `Cutover ${lo.cutover || "–"} · last sync ${lo.last_sync ? when(lo.last_sync) + " (" + relative(lo.last_sync) + ")" : "never"}.`;
+  for (const [label, value, note] of [
+    ["Open to-dos", num(c.open_todos), "pending items"],
+    ["Total notes", num(c.notes), "stored in ledger"],
+    ["Jobs", num(c.jobs), "industry history"],
+    ["Transactions", num(c.transactions), "wallet fills"],
+    ["Journal rows", num(c.journal), "fees, taxes, customs"],
+    ["Orders", num(c.orders), "tracked orders"],
+  ]) {
+    tiles.append(el("div", { class: "tile" }, el("div", { class: "label", text: label }),
+      el("div", { class: "value", text: value }), el("div", { class: "note", text: note })));
+  }
+  const srcs = lo.sources || [];
+  document.getElementById("ledger-sources-summary").textContent = `Sync sources (${srcs.length})`;
+  table("table-ledger-sources", [["Source", 0], ["Last synced", 0], ["Oldest", 0], ["Newest", 0]],
+    srcs.map(r => [r.source || "–", r.synced_at ? when(r.synced_at) : "–",
+      r.oldest ? when(r.oldest) : "–", r.newest ? when(r.newest) : "–"]));
+
+  const openTodos = lo.open_todos || [];
+  document.getElementById("todos-sub").textContent =
+    `${openTodos.length} open to-do${openTodos.length === 1 ? "" : "s"} in the ledger. Click any item to expand details.`;
+  if (!openTodos.length) {
+    todosBox.append(el("div", { class: "empty", text: "No open to-dos." }));
+  } else {
+    for (const t of openTodos) todosBox.append(noteCard(t, true));
+  }
+
+  const allNotes = lo.notes || [];
+  const q = noteFilter.search.trim().toLowerCase();
+  const filtered = allNotes.filter(n => (!noteFilter.kind || n.kind === noteFilter.kind)
+    && (!q || (n.title || "").toLowerCase().includes(q) || (n.body || "").toLowerCase().includes(q) || String(n.id) === q));
+  document.getElementById("notes-count").textContent =
+    filtered.length === allNotes.length ? `${allNotes.length} shown` : `showing ${filtered.length} of ${allNotes.length}`;
+  if (!filtered.length) {
+    notesBox.append(el("div", { class: "empty", text: "No matching notes." }));
+  } else {
+    for (const n of filtered) notesBox.append(noteCard(n, n.kind === "todo" && n.status === "open"));
+  }
+}
+
+document.getElementById("notes-kind").addEventListener("change", e => {
+  noteFilter.kind = e.target.value;
+  if (state.doc && state.doc.ledger_overview) renderLedgerNotes(state.doc.ledger_overview);
+});
+document.getElementById("notes-search").addEventListener("input", e => {
+  noteFilter.search = e.target.value;
+  if (state.doc && state.doc.ledger_overview) renderLedgerNotes(state.doc.ledger_overview);
+});
 
 // ---------- data ----------
 async function load() {

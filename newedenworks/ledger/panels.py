@@ -96,8 +96,41 @@ def stockpile_data(ctx) -> dict:
     return dashboard.stock_fragment(stock, _names(ctx))
 
 
+def _table_count(conn, table: str) -> int:
+    if not store.has_table(conn, table):
+        return 0
+    row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+    return int(row[0]) if row else 0
+
+
+def notes_data(ctx) -> dict:
+    limit = int((ctx.settings or {}).get("limit") or 100)
+    with contextlib.closing(cmd_ledger._open()) as conn:
+        open_todos = ledger_db.notes(conn, kind="todo", open_only=True)
+        recent = ledger_db.notes(conn, limit=limit)
+        sources = ledger_db.sources(conn)
+        counts = {
+            "jobs": _table_count(conn, "jobs"),
+            "transactions": _table_count(conn, "transactions"),
+            "journal": _table_count(conn, "journal"),
+            "orders": _table_count(conn, "orders"),
+            "blueprints": _table_count(conn, "blueprints"),
+            "notes": _table_count(conn, "notes"),
+            "open_todos": len(open_todos),
+        }
+        return dashboard.ledger_overview_fragment(
+            cutover=ledger_db.cutover(conn),
+            last_sync=ledger_db.last_sync(conn),
+            counts=counts,
+            sources=sources,
+            open_todos=open_todos,
+            notes=recent,
+        )
+
+
 PANELS = (
     Panel("ledger.profit", "Industry profitability", PAGE, data=profit_data),
     Panel("ledger.planetary", "Planetary industry", PAGE, data=planetary_data),
     Panel("ledger.stockpile", "Stockpile", PAGE, data=stockpile_data, prefetch=stockpile_prefetch),
+    Panel("ledger.notes", "Ledger & notes", PAGE, data=notes_data, quick=True),
 )
