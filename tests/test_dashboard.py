@@ -406,9 +406,10 @@ class PanelTests(unittest.TestCase):
 
     def test_static_subpages_validate_layout_and_never_leak_paths(self):
         loaded = registry.load([demo_plugin(Panel("demo.a", "A", "kpi", data=lambda ctx: {}))], enabled=None)
+        abs_page = os.path.abspath(os.path.join(tempfile.gettempdir(), "rollout.html"))
         cfg = {"pages": [
             {"title": "Main", "panels": ["demo.a"]},
-            {"title": "Rollout Tracker", "file": "/tmp/rollout.html"},
+            {"title": "Rollout Tracker", "file": abs_page},
             {"title": "Notes Page", "slug": "custom_slug", "file": "pages/notes.html"},
         ]}
         self.assertEqual([], panels.validate(cfg))
@@ -422,9 +423,9 @@ class PanelTests(unittest.TestCase):
             {"title": "Rollout Tracker", "panels": [], "slug": "rollout-tracker", "url": "pages/rollout-tracker"},
             {"title": "Notes Page", "panels": [], "slug": "custom_slug", "url": "pages/custom_slug"},
         ], doc["layout"]["pages"])
-        self.assertNotIn("/tmp/rollout.html", json.dumps(doc))
+        self.assertNotIn(abs_page, json.dumps(doc))
         static_map = panels.static_pages(cfg)
-        self.assertEqual(os.path.normpath("/tmp/rollout.html"), static_map["rollout-tracker"])
+        self.assertEqual(os.path.normpath(abs_page), static_map["rollout-tracker"])
         self.assertTrue(static_map["custom_slug"].endswith(os.path.join("pages", "notes.html")))
         # Validation errors: both panels and file, bad slug, duplicate slug
         self.assertEqual(1, len(panels.validate({"pages": [{"title": "x", "panels": ["a.b"], "file": "/a.html"}]})))
