@@ -95,11 +95,12 @@ def copy(item_id, type_id, me, te, *, seen=stamp(20), quantity=-2):
 
 
 def facts(*, jobs=(), transactions=(), entries=(), orders=(), blueprints=(), opening=None,
-          polls=()) -> ledger.Facts:
+          polls=(), contract_scopes=None) -> ledger.Facts:
     return ledger.Facts(jobs=list(jobs), transactions=sorted(transactions, key=lambda t: t["date"]),
                         journal=sorted(entries, key=lambda e: e["date"]), orders=list(orders),
                         blueprints=list(blueprints), opening_prices=dict(opening or {}),
-                        internal_ids={CORP, CHAR}, pi_polls=list(polls))
+                        internal_ids={CORP, CHAR}, pi_polls=list(polls),
+                        contract_scopes=dict(contract_scopes or {}))
 
 
 def replay(f: ledger.Facts, now: str = stamp(28)) -> ledger.Book:
@@ -497,6 +498,93 @@ class PlanetaryTests(unittest.TestCase):
         self.assertEqual([], book.colony_output)
         self.assertEqual(ledger.SCOPE_DISPOSAL, lines(book, "revenue")[0].scope)
 
+    def test_factory_p3_output_backflushes_p2_input_pools_into_cogs(self):
+        p2_a, p2_b, p3 = 704101, 704102, 704103
+        pi = ledger.PlanetaryTypes(
+            commodities=frozenset({p2_a, p2_b, p3}),
+            command_centres=frozenset({COMMAND_CENTRE}),
+            tiers={p2_a: 2, p2_b: 2, p3: 3},
+            schematics={p3: (3.0, ((p2_a, 10.0), (p2_b, 10.0)))},
+        )
+        # Buy 100 of each P2 at 10k and 12k, produce 30 P3 (= 100 each P2), sell 15 P3 at 90k.
+        f = facts(
+            transactions=[
+                tx(2, p2_a, 100, 10_000.0, buy=True, wallet=PERSONAL),
+                tx(2, p2_b, 100, 12_000.0, buy=True, wallet=PERSONAL),
+                tx(5, p3, 15, 90_000.0, buy=False, wallet=PERSONAL),
+            ],
+            polls=[poll(1, {}), poll(4, {p3: 30}), poll(6, {p3: 15})],
+        )
+        book = ledger.replay(f, RECIPES, INVENTION, stamp(28), pi)
+        # 30 P3 consumed 100 p2_a (1.0M) + 100 p2_b (1.2M) = 2.2M -> 73,333.33/unit.
+        self.assertAlmostEqual(0.0, book.pool("item", p2_a).qty)
+        self.assertAlmostEqual(0.0, book.pool("item", p2_b).qty)
+        self.assertAlmostEqual(15.0, book.pool("item", p3).qty)
+        report = ledger.planetary(book)
+        self.assertAlmostEqual(1_350_000.0, report["lines"]["revenue"])
+        self.assertAlmostEqual(-1_100_000.0, report["lines"]["cogs"])
+        self.assertAlmostEqual(250_000.0, report["profit"])
+        (prod,) = report["products"]
+        self.assertAlmostEqual(2_200_000.0 / 30.0, prod["unit_cost"])
+        self.assertEqual(30, book.notes["planetary_factory_costed"])
+
+    def test_single_planet_p4_output_expands_missing_t3_intermediates_to_p2_and_water(self):
+        water, cb, me, lv, va = 704201, 704202, 704203, 704204, 704205
+        smartfab, vaccines, sterile = 704206, 704207, 704208
+        pi = ledger.PlanetaryTypes(
+            commodities=frozenset({water, cb, me, lv, va, smartfab, vaccines, sterile}),
+            tiers={water: 1, cb: 2, me: 2, lv: 2, va: 2, smartfab: 3, vaccines: 3, sterile: 4},
+            schematics={
+                smartfab: (3.0, ((cb, 10.0), (me, 10.0))),
+                vaccines: (3.0, ((lv, 10.0), (va, 10.0))),
+                sterile: (1.0, ((smartfab, 6.0), (vaccines, 6.0), (water, 40.0))),
+            },
+        )
+        # 10 Sterile Conduits need 200 of each P2 + 400 Water. Buy 150 cb + 50 cb from opening stock.
+        f = facts(
+            transactions=[
+                tx(2, water, 400, 500.0, buy=True, wallet=PERSONAL),
+                tx(2, cb, 150, 10_000.0, buy=True, wallet=PERSONAL),
+                tx(2, me, 200, 12_000.0, buy=True, wallet=PERSONAL),
+                tx(2, lv, 200, 12_000.0, buy=True, wallet=PERSONAL),
+                tx(2, va, 200, 13_000.0, buy=True, wallet=PERSONAL),
+                tx(5, sterile, 10, 1_100_000.0, buy=False, wallet=PERSONAL),
+            ],
+            opening={cb: 9_000.0},
+            polls=[poll(1, {}), poll(4, {sterile: 10}), poll(6, {})],
+        )
+        book = ledger.replay(f, RECIPES, INVENTION, stamp(28), pi)
+        # Input cost: water 200k + cb (1.5M + 450k opening) + me 2.4M + lv 2.4M + va 2.6M = 9.55M
+        report = ledger.planetary(book)
+        self.assertAlmostEqual(11_000_000.0, report["lines"]["revenue"])
+        self.assertAlmostEqual(-9_550_000.0, report["lines"]["cogs"])
+        self.assertAlmostEqual(1_450_000.0, report["profit"])
+        self.assertAlmostEqual(50.0, book.opening_draws[cb]["qty"])
+
+    def test_tagged_personal_courier_contracts_book_to_planetary_freight(self):
+        cid = 239000111
+        f = facts(
+            entries=[
+                journal(3, "contract_reward_deposited", -112_900_000.0, context=cid,
+                        context_type="contract_id", wallet=PERSONAL),
+                journal(3, "contract_brokers_fee", -10_000.0, context=cid,
+                        context_type="contract_id", wallet=PERSONAL),
+                # Untagged personal courier stays out of corp overhead.
+                journal(3, "contract_reward_deposited", -5_000_000.0, context=999,
+                        context_type="contract_id", wallet=PERSONAL),
+                # Untagged corp courier goes to overhead.
+                journal(3, "contract_reward_deposited", -20_000_000.0, context=888,
+                        context_type="contract_id", wallet=WALLET),
+            ],
+            contract_scopes={cid: ledger.SCOPE_PLANETARY},
+        )
+        book = pi_replay(f)
+        row = ledger.pnl(book)[0]
+        self.assertAlmostEqual(-112_910_000.0, row[ledger.SCOPE_PLANETARY]["freight"])
+        self.assertAlmostEqual(-112_910_000.0, row["planetary_profit"])
+        self.assertAlmostEqual(-20_000_000.0, row["overhead"]["courier contracts"])
+        self.assertAlmostEqual(-20_000_000.0, row["overhead_total"])
+
 
 class StoreTests(unittest.TestCase):
     def setUp(self):
@@ -543,6 +631,32 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(ledger_db.SCHEMA_VERSION if TRADE else 4, conn.execute("PRAGMA user_version").fetchone()[0])
         self.assertEqual("2026-09-04", ledger_db.cutover(conn))
         self.assertEqual([], ledger_db.pi_polls(conn))
+
+    def test_contract_scopes_round_trip_and_courier_contracts_list(self):
+        conn = self.connect()
+        with conn:
+            ledger_db.insert_journal(conn, PERSONAL, [
+                {"id": 1, "date": stamp(3), "ref_type": "contract_reward_deposited", "amount": -112_900_000.0,
+                 "context_id": 239001, "context_id_type": "contract_id", "first_party_id": CHAR},
+                {"id": 2, "date": stamp(3), "ref_type": "contract_brokers_fee", "amount": -10_000.0,
+                 "context_id": 239001, "context_id_type": "contract_id", "first_party_id": CHAR},
+                {"id": 3, "date": stamp(4), "ref_type": "contract_reward_deposited", "amount": -10_000_000.0,
+                 "context_id": 239002, "context_id_type": "contract_id", "first_party_id": CHAR},
+                # Non-courier item exchange fee only -> excluded from courier list unless tagged.
+                {"id": 4, "date": stamp(4), "ref_type": "contract_brokers_fee", "amount": -10_000.0,
+                 "context_id": 239003, "context_id_type": "contract_id", "first_party_id": CHAR},
+            ])
+            ledger_db.set_contract_scope(conn, 239001, "planetary", "PI Wave 1", stamp(3))
+        listed = ledger_db.courier_contracts(conn)
+        self.assertEqual([239002, 239001], [r["contract_id"] for r in listed])
+        by_id = {r["contract_id"]: r for r in listed}
+        self.assertEqual(("planetary", "PI Wave 1", -112_910_000.0),
+                         (by_id[239001]["scope"], by_id[239001]["note"], by_id[239001]["total"]))
+        self.assertIsNone(by_id[239002]["scope"])
+        self.assertEqual([239002], [r["contract_id"] for r in ledger_db.courier_contracts(conn, untagged_only=True)])
+        with conn:
+            self.assertTrue(ledger_db.delete_contract_scope(conn, 239001))
+        self.assertEqual({}, ledger_db.contract_scopes(conn))
 
     def test_writing_the_same_rows_twice_counts_them_once(self):
         conn = self.connect()

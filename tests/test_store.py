@@ -16,12 +16,14 @@ from .needs import TRADE
 
 # Every schema-6 owner that is installed here: the core's, the built-in plugins', and trade's when the
 # private plugin is installed. Without trade a file cannot be complete (user_version stays below 6).
-ALL = [ledger_db.CORE_SCHEMA, *registry.load(registry.builtin_candidates(), enabled=None).schemas()]
+CURRENT = [ledger_db.CORE_SCHEMA, *registry.load(registry.builtin_candidates(), enabled=None).schemas()]
 if TRADE:
     from newedenworks_trade import SCHEMA as TRADE_SCHEMA
-    ALL.append(TRADE_SCHEMA)
-LEDGER = next(s for s in ALL if s.name == "ledger")
-INSTALLED = {s.name for s in ALL}
+    CURRENT.append(TRADE_SCHEMA)
+LEDGER = next(s for s in CURRENT if s.name == "ledger")
+# Version 1 of every installed owner: exactly eve-skills schema 6 (imported as ALL by trade_tests).
+ALL = [Schema(s.name, (s.migrations[0],), s.tables) for s in CURRENT]
+INSTALLED = {s.name for s in CURRENT}
 TRADE_OBJECTS = ("market_history", "book_snapshots", "watchlist")
 
 
@@ -100,14 +102,15 @@ class StoreTests(StoreFixture):
 
     def test_migrating_twice_changes_nothing(self):
         conn = self.conn()
-        store.migrate(conn, ALL)
+        store.migrate(conn, CURRENT)
         before = (shape(conn), store.versions(conn))
-        store.migrate(conn, ALL)
+        store.migrate(conn, CURRENT)
         self.assertEqual((shape(conn), store.versions(conn)), before)
 
     def test_a_subset_of_plugins_creates_only_their_tables_and_the_rest_later(self):
         conn = self.conn()
-        store.migrate(conn, [ledger_db.CORE_SCHEMA, LEDGER])    # core + ledger only
+        ledger_v1 = next(s for s in ALL if s.name == "ledger")
+        store.migrate(conn, [ledger_db.CORE_SCHEMA, ledger_v1])    # core + ledger only
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.assertIn("transactions", tables)
         self.assertNotIn("jobs", tables)
@@ -118,40 +121,40 @@ class StoreTests(StoreFixture):
 
     def test_new_versions_run_once_in_order_and_may_be_functions(self):
         conn = self.conn()
-        store.migrate(conn, ALL)
+        store.migrate(conn, CURRENT)
         ran = []
 
         def backfill(c):
-            ran.append("v3")
+            ran.append("backfill")
             c.execute("INSERT INTO extra (n) VALUES (1)")
 
-        grown = Schema("ledger", (LEDGER.migrations[0], "CREATE TABLE IF NOT EXISTS extra (n INTEGER);", backfill),
+        grown = Schema("ledger", (*LEDGER.migrations, "CREATE TABLE IF NOT EXISTS extra (n INTEGER);", backfill),
                        LEDGER.tables + ("extra",))
-        rest = [s for s in ALL if s.name not in ("core", "ledger")]
+        rest = [s for s in CURRENT if s.name not in ("core", "ledger")]
         store.migrate(conn, [ledger_db.CORE_SCHEMA, grown, *rest])
         store.migrate(conn, [ledger_db.CORE_SCHEMA, grown, *rest])
-        self.assertEqual(ran, ["v3"])
-        self.assertEqual(store.versions(conn)["ledger"], 3)
+        self.assertEqual(ran, ["backfill"])
+        self.assertEqual(store.versions(conn)["ledger"], LEDGER.version + 2)
         self.assertEqual(conn.execute("SELECT n FROM extra").fetchall(), [(1,)])
 
     def test_tables_from_a_newer_plugin_version_are_refused(self):
         conn = self.conn()
-        store.migrate(conn, ALL)
+        store.migrate(conn, CURRENT)
         with conn:
             conn.execute("UPDATE plugin_schema SET version = 2 WHERE plugin = 'industry'")
         with self.assertRaisesRegex(RuntimeError, "industry tables .* version 2"):
-            store.migrate(conn, ALL)
+            store.migrate(conn, CURRENT)
 
     def test_a_file_stamped_past_schema_6_is_refused(self):
         conn = self.conn()
         conn.execute("PRAGMA user_version = 7")
         with self.assertRaisesRegex(RuntimeError, "written by a newer version"):
-            store.migrate(conn, ALL)
+            store.migrate(conn, CURRENT)
 
     def test_an_uninstalled_plugins_version_is_left_alone(self):
         conn = self.conn()
-        store.migrate(conn, ALL)
-        store.migrate(conn, [s for s in ALL if s.name != "planetary"])
+        store.migrate(conn, CURRENT)
+        store.migrate(conn, [s for s in CURRENT if s.name != "planetary"])
         self.assertEqual(store.versions(conn)["planetary"], 1)
         self.assertIn("pi_polls", shape(conn))
 
@@ -159,8 +162,10 @@ class StoreTests(StoreFixture):
         path = os.path.join(self.tmp.name, "via-connect.sqlite3")
         conn = ledger_db.connect(path)
         self.addCleanup(conn.close)
-        self.assertEqual(store.versions(conn), {s.name: 1 for s in store.schemas()})
-        self.assertEqual(shape(conn), schema6(self.legacy(6)))
+        self.assertEqual(store.versions(conn), {s.name: s.version for s in store.schemas()})
+        self.assertIn("contract_scopes", shape(conn))
+        for name, sql in schema6(self.legacy(6)).items():
+            self.assertEqual(shape(conn).get(name), sql)
 
     def test_versions_never_creates_the_table(self):
         conn = self.conn()

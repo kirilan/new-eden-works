@@ -140,9 +140,18 @@ CREATE TABLE IF NOT EXISTS stock_snapshots (
 CREATE INDEX IF NOT EXISTS stock_snapshots_type ON stock_snapshots (type_id, ts);
 """
 
+LEDGER_V2 = """
+CREATE TABLE IF NOT EXISTS contract_scopes (
+    contract_id INTEGER PRIMARY KEY,
+    scope       TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    recorded_at TEXT NOT NULL
+);
+"""
+
 LEDGER_TABLES = ("transactions", "journal", "orders", "prices", "opening_prices", "sync_log", "notes",
-                 "snapshots", "stock_snapshots")
-SCHEMA = Schema("ledger", (LEDGER_V1,), LEDGER_TABLES)
+                 "snapshots", "stock_snapshots", "contract_scopes")
+SCHEMA = Schema("ledger", (LEDGER_V1, LEDGER_V2), LEDGER_TABLES)
 
 
 # -- argument setup, as moved from the legacy plugin ----------------------------------------------
@@ -241,6 +250,23 @@ def _ledger(p_ledger):
                                                      "from the file")
     p_lschema.add_argument("table", nargs="?", help="only this table")
     p_lschema.add_argument("--json", action="store_true", help="machine-readable output")
+    p_lcour = ledger_sub.add_parser("courier", help="list courier contracts from the journal and tag them to a "
+                                                    "business scope (planetary, invention, other, overhead)")
+    cour_sub = p_lcour.add_subparsers(dest="courier_action")
+    p_clist = cour_sub.add_parser("list", help="courier contracts seen in the journal, newest first")
+    p_clist.add_argument("--since", metavar="YYYY-MM-DD", help="only contracts from this day on")
+    p_clist.add_argument("--untagged", action="store_true", help="only untagged courier contracts")
+    p_clist.add_argument("--limit", type=int, default=30, metavar="N", help="at most N rows (default 30)")
+    p_clist.add_argument("--json", action="store_true", help="machine-readable output")
+    p_ctag = cour_sub.add_parser("tag", help="attribute one or more contract ids to a business scope")
+    p_ctag.add_argument("contract_ids", nargs="+", type=int, metavar="CONTRACT_ID", help="contract id(s)")
+    p_ctag.add_argument("--scope", required=True, choices=list(ledger_db.CONTRACT_SCOPES),
+                        help="scope to book this contract's reward and fees to")
+    p_ctag.add_argument("--note", default="", help="short note (e.g. 'PI Wave 1 8d starter')")
+    p_ctag.add_argument("--json", action="store_true", help="machine-readable output")
+    p_cuntag = cour_sub.add_parser("untag", help="remove scope tags from one or more contract ids")
+    p_cuntag.add_argument("contract_ids", nargs="+", type=int, metavar="CONTRACT_ID", help="contract id(s)")
+    p_cuntag.add_argument("--json", action="store_true", help="machine-readable output")
 
 
 COMMANDS = (
