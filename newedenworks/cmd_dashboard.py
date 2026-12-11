@@ -94,6 +94,12 @@ def _layout(registry) -> tuple[list[dict], list[str]]:
     return panels.layout(registry, cfg.get("dashboard") if isinstance(cfg, dict) else None)
 
 
+def _static_pages() -> dict[str, str]:
+    from . import sso
+    cfg = sso.load_config()
+    return panels.static_pages(cfg.get("dashboard") if isinstance(cfg, dict) else None)
+
+
 def _ctx_args(*, since, live, orders_char, record, refresh_minutes) -> dict:
     return {"now": _now(), "client": esi_mod.Esi(esi_mod.default_user_agent(sso.load_config())),
             "since": since, "live": live, "orders_char": orders_char, "record": record,
@@ -279,6 +285,19 @@ def _handler(state: _State, page: bytes):
                     self._send(HTTPStatus.OK, body, "application/json")
             elif route == "/api/status":
                 self._json(HTTPStatus.OK, state.status())
+            elif route.startswith("/pages/"):
+                slug = route[len("/pages/"):]
+                file_path = _static_pages().get(slug) if slug and "/" not in slug else None
+                if not file_path:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+                    return
+                try:
+                    with open(file_path, "rb") as fh:
+                        body = fh.read()
+                except OSError:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+                    return
+                self._send(HTTPStatus.OK, body, "text/html; charset=utf-8")
             else:
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
