@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from .. import alphadata, esi as esi_mod, exports, render
+from . import logistics
 
 FEATURE = "planets"
 SCOPE = "esi-planets.manage_planets.v1"
@@ -106,6 +107,27 @@ class Facility:
     pin_id: int
     type_id: int | None = None
     schematic_id: int | None = None
+    last_cycle_start: str | None = None
+
+
+@dataclass(frozen=True)
+class StoragePin:
+    """One non-extractor, non-facility pin that may hold commodities (launchpad, storage, CC)."""
+
+    pin_id: int
+    type_id: int | None = None
+    contents: tuple[tuple[int, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class Route:
+    """One commodity transfer route between two pins on a colony."""
+
+    source_pin_id: int
+    destination_pin_id: int
+    content_type_id: int
+    quantity: int
+    route_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -114,13 +136,16 @@ class Layout:
 
     A pin is an extractor when ESI attaches `extractor_details` to it and a facility when it carries
     a schematic; everything else (command centre, ECUs, storage, launchpads, product waiting to be
-    hauled off) is counted, not listed - those pins have no timer worth watching here."""
+    hauled off) is counted in `other_type_ids` and also kept with its contents in `storage_pins`
+    plus `routes` for `--pads` and `--refill`."""
 
     planet_id: int
     extractors: tuple[Extractor, ...] = ()
     facilities: tuple[Facility, ...] = ()
     other_type_ids: tuple[int | None, ...] = ()
     total_pins: int = 0
+    storage_pins: tuple[StoragePin, ...] = ()
+    routes: tuple[Route, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -221,7 +246,8 @@ def colony_layout(client: esi_mod.Esi, record: dict, planet_id: int) -> Layout:
     cid = int(record["character_id"])
     body = client.get(f"/characters/{cid}/planets/{planet_id}", token=record["access_token"]) or {}
     pins = body.get("pins") if isinstance(body.get("pins"), list) else []
-    extractors, facilities, other = [], [], []
+    raw_routes = body.get("routes") if isinstance(body.get("routes"), list) else []
+    extractors, facilities, other, storage_pins, routes = [], [], [], [], []
     for pin in pins:
         if not isinstance(pin, dict):
             continue
@@ -239,11 +265,33 @@ def colony_layout(client: esi_mod.Esi, record: dict, planet_id: int) -> Layout:
                                         expiry_time=pin.get("expiry_time")
                                         if isinstance(pin.get("expiry_time"), str) else None))
         elif _schematic_id(pin) is not None:
-            facilities.append(Facility(ident, type_id, _schematic_id(pin)))
+            lcs = pin.get("last_cycle_start")
+            facilities.append(Facility(ident, type_id, _schematic_id(pin),
+                                       lcs if isinstance(lcs, str) else None))
         else:
             other.append(type_id)
+            raw_contents = pin.get("contents") if isinstance(pin.get("contents"), list) else []
+            items = []
+            for item in raw_contents:
+                if not isinstance(item, dict):
+                    continue
+                tid = _num(item.get("type_id"))
+                amt = _num(item.get("amount"))
+                if tid is not None and amt is not None and amt > 0:
+                    items.append((tid, amt))
+            storage_pins.append(StoragePin(ident, type_id, tuple(items)))
+    for row in raw_routes:
+        if not isinstance(row, dict):
+            continue
+        src = _num(row.get("source_pin_id"))
+        dst = _num(row.get("destination_pin_id"))
+        tid = _num(row.get("content_type_id"))
+        qty = _num(row.get("quantity"))
+        if src is not None and dst is not None and tid is not None and qty is not None:
+            routes.append(Route(src, dst, tid, qty, _num(row.get("route_id"))))
     return Layout(planet_id=planet_id, extractors=tuple(extractors), facilities=tuple(facilities),
-                  other_type_ids=tuple(other), total_pins=len(pins))
+                  other_type_ids=tuple(other), total_pins=len(pins),
+                  storage_pins=tuple(storage_pins), routes=tuple(routes))
 
 
 def character_colonies(client: esi_mod.Esi, record: dict, detail: bool = False) -> CharacterColonies:
@@ -567,10 +615,11 @@ def collect(client: esi_mod.Esi, args, chars) -> tuple[list, list[str]]:
     turned each into a hint line, so a refusal reaching here is ESI disagreeing with a token that
     claims the scope - worth reporting separately, because only a browser login fixes it."""
     reports, failures = [], []
+    need_detail = bool(getattr(args, "detail", False) or getattr(args, "pads", False) or getattr(args, "refill", False))
     for tok, public in chars:
         name = public.get("name") or tok.get("character_name") or str(tok["character_id"])
         try:
-            reports.append(character_colonies(client, tok, detail=args.detail))
+            reports.append(character_colonies(client, tok, detail=need_detail))
         except (esi_mod.EsiError, RuntimeError) as err:
             failures.append(f"{name}: {err}")
     return reports, failures
@@ -593,9 +642,10 @@ def cmd_colonies(args):
     # extractor table is something ESI states itself, so making a ~100 MB download a precondition for
     # "did my extractors run out" would cost the answer to the one question this command exists for. The
     # notice below says what came from where instead.
+    need_detail = bool(getattr(args, "detail", False) or getattr(args, "pads", False) or getattr(args, "refill", False))
     notices: list[str] = []
     document = None
-    if args.detail:
+    if need_detail:
         try:
             document = _document()
         except RuntimeError as err:
@@ -612,6 +662,10 @@ def cmd_colonies(args):
             ids.update(ex.product_type_id for ex in layout.extractors)
             ids.update(fac.type_id for fac in layout.facilities)
             ids.update(layout.other_type_ids)
+            for sp in layout.storage_pins:
+                ids.update(tid for tid, _ in sp.contents)
+            for r in layout.routes:
+                ids.add(r.content_type_id)
             # A facility's output is the most interesting cell of the whole table, and it lives only in
             # the recipe: without these ids `makes` reads `type 3837 x5`.
             for fac in layout.facilities:
@@ -627,12 +681,50 @@ def cmd_colonies(args):
                 schematics[fac.schematic_id] = schematic_view(client, document, fac.schematic_id,
                                                               names, notices)
 
+    system_filter = (getattr(args, "system", None) or "").strip().lower()
+    if system_filter:
+        colonies = [
+            c for c in colonies
+            if (names.get(c.solar_system_id) or "").lower() == system_filter
+            or str(c.solar_system_id or "") == system_filter
+        ]
+
     def sort_key(colony: Colony):
         system = names.get(colony.solar_system_id) or f"system {colony.solar_system_id}"
         return (colony.character_name.lower(), system.lower(), colony.planet_id or 0)
 
     ordered = sorted(colonies, key=sort_key)
     now = client.now()
+
+    if getattr(args, "pads", False):
+        audits = [logistics.analyze_colony(c, document, names) for c in ordered]
+        if args.json:
+            print(json.dumps({
+                "generated": now.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                "stale_after_days": STALE_AFTER_DAYS,
+                "hints": hints, "warnings": warnings, "notices": notices,
+                "colonies": [logistics.audit_doc(a, names, document) for a in audits],
+            }, indent=2))
+            return
+        blocks = list(hints) + [logistics.render_pads(audits, names, document)]
+        for line in notices:
+            blocks.append(_notes([line]))
+        print("\n\n".join(b for b in blocks if b))
+        return
+
+    if getattr(args, "refill", False):
+        audits = [logistics.analyze_colony(c, document, names) for c in ordered]
+        hold_m3 = float(getattr(args, "hold", None) or logistics.DEFAULT_HOLD_M3)
+        target_days = getattr(args, "days", None)
+        report_obj = logistics.plan_refill(audits, document, hold_m3=hold_m3, target_days=target_days)
+        if args.json:
+            print(json.dumps(logistics.refill_doc(report_obj, names, document, now, warnings, hints, notices), indent=2))
+            return
+        blocks = list(hints) + [logistics.render_refill(report_obj, names, document)]
+        for line in notices:
+            blocks.append(_notes([line]))
+        print("\n\n".join(b for b in blocks if b))
+        return
 
     if args.json:
         print(json.dumps({
