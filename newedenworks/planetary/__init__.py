@@ -8,9 +8,13 @@ The colonies watch cycle stays in `cmd_watch` until watch sources arrive (step 7
 
 from __future__ import annotations
 
+import os
+
 from .. import __version__, market, sso
 from ..plugin import API_VERSION, Command, Plugin, Schema, WatchSource
-from . import colonies, panels, pi, tools, watch
+from . import colonies, logistics, panels, pi, tools, watch
+
+SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills")
 
 # This plugin's consent feature (what `login --scopes` accepts), taken from sso.OPTIONAL_SCOPES.
 FEATURES = ("planets",)
@@ -41,10 +45,23 @@ SCHEMA = Schema("planetary", (PLANETARY_V1,), PLANETARY_TABLES)
 
 def _colonies(p_colonies):
     p_colonies.add_argument("--char", help="stored character name or id (default: every stored character)")
+    p_colonies.add_argument("--system", help="filter to colonies in one solar system (name or id)")
     p_colonies.add_argument("--detail", action="store_true",
                             help="read each colony's pins too: extractors with the time their extraction "
                                  "ends, facilities with what they are making, and a count of the rest. "
                                  "With --csv this switches a row from one colony to one extractor")
+    p_colonies.add_argument("--pads", action="store_true",
+                            help="audit every launchpad and storage facility: fill %%, runway hours left, "
+                                 "empty/wrong-item alerts, and finished goods waiting to export")
+    p_colonies.add_argument("--refill", action="store_true",
+                            help="plan factory colony loading and unloading: exact per-launchpad drops, "
+                                 "hauler undock batches, per-character totals, and weekly input/output m3")
+    p_colonies.add_argument("--hold", type=float, default=logistics.DEFAULT_HOLD_M3, metavar="M3",
+                            help="with --refill: planetary industry hold capacity in m3 "
+                                 f"(default {int(logistics.DEFAULT_HOLD_M3)}, Epithal at Gallente Hauler 3)")
+    p_colonies.add_argument("--days", type=float, default=None, metavar="N",
+                            help="with --refill: target cycle length in days (default: auto-fit each colony "
+                                 "to its launchpad cap, up to 5 days)")
     p_colonies.add_argument("--json", action="store_true", help="machine-readable output")
     p_colonies.add_argument("--csv", action="store_true", help="CSV rows on stdout instead of the table")
 
@@ -130,4 +147,5 @@ def plugin() -> Plugin:
         watch=(WatchSource("colonies", poll=watch.colonies_poll, wanted=watch.colonies_wanted),),
         scopes={feature: list(sso.OPTIONAL_SCOPES[feature]) for feature in FEATURES},
         tables=(SCHEMA,),
+        skills=SKILLS,
     )

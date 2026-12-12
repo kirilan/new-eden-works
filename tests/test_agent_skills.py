@@ -10,7 +10,12 @@ from unittest import mock
 
 from newedenworks import agent, mcp, registry
 
-CORE_SKILLS = {"ops-check": "core", "industry-jobs": "industry", "supply-run": "industry"}
+CORE_SKILLS = {
+    "ops-check": "core",
+    "industry-jobs": "industry",
+    "supply-run": "industry",
+    "pi-logistics": "planetary",
+}
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -47,7 +52,7 @@ class InstallTests(unittest.TestCase):
         dest = os.path.join(self.tmp.name, "skills")
         os.makedirs(os.path.join(dest, "supply-run"))                 # the user's own skill of that name
         done, skipped = agent.install(self.found, dest)
-        self.assertEqual(sorted(done), ["industry-jobs", "ops-check"])
+        self.assertEqual(sorted(done), ["industry-jobs", "ops-check", "pi-logistics"])
         self.assertEqual(len(skipped), 1)
         self.assertTrue(os.path.isfile(os.path.join(dest, "ops-check", "SKILL.md")))
         with open(os.path.join(dest, "ops-check", agent.MARKER), encoding="utf-8") as fh:
@@ -55,7 +60,7 @@ class InstallTests(unittest.TestCase):
         done, _ = agent.install(self.found, dest)                       # a reinstall replaces its own
         self.assertIn("ops-check", done)
         done, skipped = agent.install(self.found, dest, force=True)
-        self.assertEqual((sorted(done), skipped), (["industry-jobs", "ops-check", "supply-run"], []))
+        self.assertEqual((sorted(done), skipped), (["industry-jobs", "ops-check", "pi-logistics", "supply-run"], []))
 
     def test_destinations_and_config(self):
         with mock.patch.dict(os.environ, {"CODEX_HOME": "/c", "HERMES_HOME": "/h"}):
