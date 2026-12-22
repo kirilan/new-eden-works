@@ -211,15 +211,15 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(data["refused"][0]["name"], "future")
         legacy, characters = data["plugins"][0], data["plugins"][1]
         self.assertIn("inventory", legacy["commands"])
-        self.assertEqual(sum(len(p["commands"]) for p in data["plugins"] if p["name"] != "core"), 30,
-                         "the 34 commands of eve-skills, less trade's five, plus job-board")
+        self.assertEqual(sum(len(p["commands"]) for p in data["plugins"] if p["name"] != "core"), 31,
+                         "the 34 commands of eve-skills, less trade's five, plus job-board and bids")
 
     def test_plugins_text_names_each_plugin_and_its_commands(self):
         code, out, err = run_main(["plugins"], registry.load(registry.builtin_candidates()))
         self.assertEqual((code, err), (0, ""))
         self.assertRegex(out, r"(?m)^legacy +0\.2\.0 +built-in +10 ")
         self.assertRegex(out, r"(?m)^ledger +0\.2\.0 +built-in +1 ")
-        self.assertRegex(out, r"(?m)^industry +0\.2\.0 +built-in +8 ")
+        self.assertRegex(out, r"(?m)^industry +0\.2\.0 +built-in +9 ")
         self.assertRegex(out, r"(?m)^planetary +0\.2\.0 +built-in +2 ")
         self.assertRegex(out, r"(?m)^characters +0\.2\.0 +built-in +8 ")
         self.assertIn("core: plugins", out)

@@ -12,7 +12,7 @@ import os
 
 from .. import __version__, market, sso
 from ..plugin import API_VERSION, Command, Plugin, Schema, WatchSource
-from . import colonies, logistics, panels, pi, tools, watch
+from . import colonies, logistics, needs, panels, pi, tools, watch
 
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills")
 
@@ -148,4 +148,6 @@ def plugin() -> Plugin:
         scopes={feature: list(sso.OPTIONAL_SCOPES[feature]) for feature in FEATURES},
         tables=(SCHEMA,),
         skills=SKILLS,
+        # `bids` sizes standing buy orders with what the factory colonies will import.
+        hooks={"factory_inputs": needs.factory_inputs},
     )

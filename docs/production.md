@@ -84,6 +84,14 @@ builds reserve capacity and expected copies first. This conservatively uses curr
 slots still occupied by running or ready jobs are not promised for future output. The horizon demand is the larger of explicit/expected demand
 and historical-rate demand, avoiding double-counting the same production twice.
 
+Stock sitting at the local hub (couriers and bid fills land there) is owned: it is netted from what to
+buy and from the order-by date, and reported as `held_at_hub` and `move_from_hub`. It is a different
+question when a line stops, so depletion and the first blocked line are for the facility alone. When
+the local hub is also the hub inputs are bought at, its stock still needs hauling and is not netted.
+
+`--skip PRODUCT` (repeatable) leaves a paused line out of recent use and expected output; products in
+the operation file's `planning.never_build` are always left out. Lines of a saved round stay.
+
 Each material reports current cover, the first blocked line where known, depletion time, order-by date,
 and a fallback date for an unfilled bid. Buy orders are shown separately and **never counted as stock**.
 The local bridge quantity covers demand before a haul can arrive. `--hub` selects the local market;
@@ -94,6 +102,30 @@ site's inbound route; the combined contract must also cover the route minimum.
 Refresh the ledger and check the source timestamps before buying. Historical consumption can be a poor
 forecast after a line-mix change; the saved round lets you provide explicit demand. Read warnings when
 some expected production could not be modelled.
+
+## Standing buy orders at the local market
+
+```bash
+neworks bids --site home
+neworks bids --site home --skip "Damage Control II" --days 10 --all
+```
+
+`bids` answers "which buy orders am I missing here, and which need attention". Needs come from the same
+forecast as `production supply`, plus the whole refills the site characters' factory colonies will
+import (`--no-planetary` leaves them out). For each input that owned stock does not cover it compares a bid
+one tick over the best competitor with buying outright: the cheaper of the local sell orders and the
+input hub plus the site's inbound freight, priced through the depth of the book.
+
+- `place`: no bid yet. `add`: the open bid is smaller than the gap; an order's volume cannot be raised,
+  so this is a second order. `raise`: somebody bids more; `raise + add`: both.
+- `buy`: a bid saves less than `--min-saving` (3%) after the fee. `review`: the same for a bid already open.
+- `refresh`: stock or book unknown. `no price`: nothing to price or compare a bid with.
+- `ok`: big enough and on top. `covered` / `enough`: owned stock covers the horizon, with or without a bid.
+
+*Buy now* lists what the lead time (`--lead-days`) needs beyond owned stock: a bid may not fill by then.
+The notes flag a bid far under what the region paid and quantities above what it trades. Use per day
+is what the last `--history-days` consumed, so an unusual week needs a look. Orders are only advised; the
+fee comes from the trade plugin when it is loaded, else pass `--broker-pct`.
 
 ## Replenish listings before adding production
 

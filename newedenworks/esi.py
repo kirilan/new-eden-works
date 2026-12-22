@@ -272,11 +272,15 @@ class Esi:
         rows, _ = self.get_all_meta(path, token=token, max_pages=max_pages)
         return rows
 
-    def get_all_meta(self, path: str, token: str | None = None, max_pages: int = 100) -> tuple[list, Meta]:
+    def get_all_meta(self, path: str, token: str | None = None, max_pages: int = 100,
+                     workers: int = 1) -> tuple[list, Meta]:
         """`get_all` through the cache-aware path, plus the Meta describing what was read.
 
         The pages are separate responses and can straddle one of ESI's refreshes, so the
-        freshness of a collection is that of its oldest page - never the last one fetched."""
+        freshness of a collection is that of its oldest page - never the last one fetched.
+
+        `workers` above 1 reads the pages after the first in parallel, for a long document read on
+        its own; rows keep page order and any failed page still fails the whole read."""
         sep = "&" if "?" in path else "?"
         out: list = []
         metas: list[Meta] = []
@@ -287,6 +291,15 @@ class Esi:
             metas.append(meta)
             pages = meta.pages
             page += 1
+            last = min(pages, max_pages)
+            if workers > 1 and page < last:
+                rest = [f"{path}{sep}page={n}" for n in range(page, last + 1)]
+                with ThreadPoolExecutor(max_workers=min(workers, len(rest))) as pool:
+                    for value, meta in pool.map(lambda p: self.get_meta(p, token=token), rest):
+                        out.extend(value)
+                        metas.append(meta)
+                        pages = max(pages, meta.pages)
+                page = last + 1
         return out, fold_meta(metas)
 
     def get_many(self, paths: Sequence[str], token: str | None = None, workers: int = 8,

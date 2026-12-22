@@ -176,6 +176,13 @@ run ends (`expired 2h 00m ago`, `in 2d 23h`), sorted so the ones that ran out co
 running a schematic with what it makes. Pins that are neither (ECUs, command centres) are counted in one line
 instead of listed.
 
+`--pads` audits every launchpad and storage: fill, contents, hours of input runway and a status. Fill and
+contents are what ESI saw at the colony's last update; runway is counted down from there to now, so a pad that
+was full six days ago and burns through in five reads `DRY` (an estimate), not `OK`. `EMPTY` means ESI itself
+reported an input missing. Material the colony extracts itself is not an import and has no runway; expired
+extractors are listed under the alerts. `--json` adds `hours_since_update` and `dry_at` per colony and
+`runway_at_update_hours` per pad. `--refill` plans the drops and hauler loads for one factory cycle.
+
 Two properties of ESI's planetary data shape everything else here:
 
 - **A colony is only recalculated when someone opens it.** Verbatim from ESI's own description of the endpoint

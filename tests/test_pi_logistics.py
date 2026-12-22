@@ -173,6 +173,40 @@ class PiLogisticsTests(unittest.TestCase):
         self.assertIn("Undock #1", txt)
         self.assertIn("Guidance Systems", txt)
 
+    def test_runway_is_counted_down_from_the_last_update(self):
+        full = ((2328, 6000), (9840, 6000))            # 120 h, reported 2026-12-12T10:00Z
+        col = _p3_colony(1, "Pilot A", 40001, [full, full, ()])
+        for now, hours, status in ((datetime(2026, 12, 14, 10, tzinfo=timezone.utc), 72.0, "OK"),
+                                   (datetime(2026, 12, 17, 0, tzinfo=timezone.utc), 10.0, "LOW"),
+                                   (datetime(2026, 12, 18, 0, tzinfo=timezone.utc), 0.0, "DRY")):
+            pad = logistics.analyze_colony(col, self.doc, self.names, now).pads[0]
+            self.assertEqual((hours, status, 120.0), (pad.runway_hours, pad.status, pad.runway_at_update_hours))
+        audit = logistics.analyze_colony(col, self.doc, self.names, datetime(2026, 12, 18, tzinfo=timezone.utc))
+        self.assertEqual("EMPTY", audit.pads[2].status)       # what ESI itself reported stays EMPTY
+        self.assertEqual(134.0, audit.hours_since_update)
+        self.assertTrue(any(w.startswith("LP-1, LP-2: should have run dry") for w in audit.warnings))
+        text = logistics.render_pads([audit], self.names, self.doc)
+        self.assertIn("0h (DRY)", text)
+        self.assertIn("estimated now", text)
+
+    def test_extracted_material_is_not_an_import(self):
+        # Extractor -> pad -> basic factory -> pad: the raw material passes the pad but nobody hauls it in.
+        self.doc["schematics"]["1"] = {"name": "Silicon", "cycle": 1800, "in": {"2307": 3000}, "out": {"9828": 20}}
+        self.doc["resources"] = {"2307": {"name": "Felsic Magma"}}
+        layout = colonies.Layout(
+            40100, (colonies.Extractor(1, 3060, 2307, 1000, 3600, 5, "2026-12-14T00:00:00Z"),),
+            (colonies.Facility(2, 2470, 1, "2026-12-12T10:00:00Z"),), (2544,), 3,
+            (colonies.StoragePin(3, 2544, ((9828, 45_000),)),),
+            (colonies.Route(1, 3, 2307, 1000), colonies.Route(3, 2, 2307, 3000), colonies.Route(2, 3, 9828, 20)))
+        col = colonies.Colony(1, "Pilot A", 40100, "lava", 30000001, 1, 4, 3, "2026-12-12T10:00:00Z", layout)
+        audit = logistics.analyze_colony(col, self.doc, self.names, datetime(2026, 12, 13, tzinfo=timezone.utc))
+        self.assertEqual(("extraction", {}, "FULL", {9828: 45_000}),
+                         (audit.kind, audit.pads[0].in_rates_hr, audit.pads[0].status, audit.export_items))
+        self.assertIsNone(logistics.plan_colony_refill(audit, self.doc))
+        self.assertEqual((), audit.warnings)
+        late = logistics.analyze_colony(col, self.doc, self.names, datetime(2026, 12, 15, tzinfo=timezone.utc))
+        self.assertIn("1 of 1 extractor(s) have expired", late.warnings[0])
+
     def test_pi_logistics_skill_discovered(self):
         names = [s.name for s in agent.skills(registry.current())]
         self.assertIn("pi-logistics", names)

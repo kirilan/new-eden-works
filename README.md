@@ -82,6 +82,7 @@ consent](docs/login.md#which-commands-need-which-consent).
 | [Characters](docs/characters.md) | `skills` (the default), `summary`, `attributes`, `standings`, `travel`, `implants`, `plan`, `extract` | Skills, training queue and clone state; attributes, standings, location and clones; priced training plans and Skill Extractor math |
 | [Industry](docs/industry.md) | `jobs`, `blueprints`, `can-build`, `industry status`, `job-board`, `build-cost`, `restock` | Jobs and slots, measured run times, blueprints, jobs that stock allows, build-or-buy costs, cargo-fitted shopping lists |
 | [Production](docs/production.md) | `production` | Saved rounds of jobs, shared material pools, supply forecasts, replenishment and product scans |
+| [Buy orders](docs/production.md#standing-buy-orders-at-the-local-market) | `bids` | Standing buy orders missing, outbid or too small at the site's local market |
 | [Planetary industry](docs/planetary.md) | `pi`, `colonies` | Recipe trees, colony fits and planet yields; your live colonies and extractor timers |
 | [Ledger](docs/ledger.md) | `ledger` | What the operation cost, earned and holds: profit and loss, products, invention, stock value, notes, to-dos and read-only SQL |
 | [Dashboard](docs/dashboard.md) | `dashboard` | Profit, planetary industry, stockpile and industry slots on a local web page |

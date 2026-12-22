@@ -12,7 +12,7 @@ import os
 
 from .. import __version__, market, sso
 from ..plugin import API_VERSION, AlertSource, Command, Plugin, Schema
-from . import alert_source, board, panels, tools, cmd_build_cost, cmd_industry, cmd_production, cmd_restock, jobs
+from . import alert_source, bids, board, panels, tools, cmd_build_cost, cmd_industry, cmd_production, cmd_restock, jobs
 from . import recipes as industry
 
 # This plugin's consent features (what `login --scopes` accepts), taken from sso.OPTIONAL_SCOPES.
@@ -329,6 +329,7 @@ COMMANDS = (
             configure=_restock, handler=cmd_restock.cmd_restock),
     Command(("production",), help=cmd_production.HELP,
             configure=cmd_production.configure, handler=cmd_production.cmd_production),
+    Command(("bids",), help=bids.HELP, configure=bids.configure, handler=bids.run),
     Command(("job-board",), help=("one screen for planning the next jobs at a site: slots, ready and running jobs, "
                                   "idle copies by what they can do, run counts that fit the finish windows, "
                                   "and the inputs per facility (the industry-jobs skill's board)"),
@@ -349,6 +350,7 @@ def plugin() -> Plugin:
         alerts=(AlertSource("jobs", collect=alert_source.collect, features=alert_source.features),),
         scopes={feature: list(sso.OPTIONAL_SCOPES[feature]) for feature in FEATURES},
         tables=(SCHEMA,),
+        # `bids` asks the planetary plugin's `factory_inputs` hook what the colonies import, if it is loaded.
         # `production` reads realized costs from the ledger when it is loaded; the ledger requires this
         # plugin, so this soft link never orders or blocks anything.
         enhances=("ledger",),

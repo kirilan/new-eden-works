@@ -245,9 +245,13 @@ An active site has one round; closing retains its document.
   `blockers`, `selected_blueprint`, `earliest_start`, `estimated_end`, `timing_basis`), `unplanned_jobs`,
   `pool`, `holders`, `installer_sequence`, `confirmed_handoffs`, `documents`, `warnings`, `assumptions`.
 - `supply`: `generated`, `days`, `history_days`, `lead_days`, `items` with `facility_id`, `type_id`,
-  `held`, `daily_use`, `planned_need`, `buy`, `bridge_buy`, `depletion`, `first_blocked`, `order_by`,
+  `held` (at the facility), `held_at_hub`, `move_from_hub`, `need`, `lead_need`, `daily_use`, `planned_need`, `buy`, `bridge_buy`, `depletion`, `first_blocked`, `order_by`,
   `bid_fallback_by`, `open_bid_units`. Quotes add `local_purchase`, `hub_purchase`, `bridge_purchase`:
   `requested`, `filled`, `unfilled`, `cost`, `landed_cost`, `average`, `complete`, `as_of`, `expires`.
+- `bids ... --json` (its own command): `site`, `hub`, `input_hub`, `days`, `fee_pct`, `paused`, `colonies`
+  (`counted`, `dry`, or null), `items` with `type_id`, `type`, `sources` (`industry`, `planetary`), `action`,
+  `quantity`, `bid`, `saving_pct`, `saving_isk`, `need`, `held`, `gap`, `buy_now`, `bidding`, `our_price`,
+  `best_other`, `buy_outright`, `buy_from` (`local`, `haul`), `volume_per_day`, `traded_average`, `notes`.
 - `replenish`: `hub`, `items`: `type_id`, `target`, `sold`, `daily_sales`, `demand_basis`, `listed`,
   `held_at_hub`, `held_elsewhere`, `manufacturing`, `copy_units`, `invention_expected`, `action`,
   `list_or_haul`, `production_gap`. Run each hub as a scenario; never double-allocate shared stock.
