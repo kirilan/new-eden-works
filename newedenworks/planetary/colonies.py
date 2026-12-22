@@ -697,7 +697,7 @@ def cmd_colonies(args):
     now = client.now()
 
     if getattr(args, "pads", False):
-        audits = [logistics.analyze_colony(c, document, names) for c in ordered]
+        audits = [logistics.analyze_colony(c, document, names, now) for c in ordered]
         if args.json:
             print(json.dumps({
                 "generated": now.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -713,7 +713,7 @@ def cmd_colonies(args):
         return
 
     if getattr(args, "refill", False):
-        audits = [logistics.analyze_colony(c, document, names) for c in ordered]
+        audits = [logistics.analyze_colony(c, document, names, now) for c in ordered]
         hold_m3 = float(getattr(args, "hold", None) or logistics.DEFAULT_HOLD_M3)
         target_days = getattr(args, "days", None)
         report_obj = logistics.plan_refill(audits, document, hold_m3=hold_m3, target_days=target_days)

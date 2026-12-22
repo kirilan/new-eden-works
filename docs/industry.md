@@ -339,6 +339,12 @@ everything, as before. A corp site with per-activity facilities needs `--at`.
 provides the `trade.restock_price_check` hook. Without one, `restock` buys at the lowest ask and notes
 that the check was skipped; `--no-price-check` drops that note.
 
+## `bids` — standing buy orders
+
+`neworks bids [--site NAME]` lists the buy orders a site is missing at its local market and the open ones that
+are outbid, too small or not worth it, with quantity, price and the saving against buying outright. See
+[production.md](production.md#standing-buy-orders-at-the-local-market).
+
 ## `production` — continue a round, supply it and replenish its sales
 
 `production round save/check` persists the intended jobs and compares them with observed installs.

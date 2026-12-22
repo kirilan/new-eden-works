@@ -30,20 +30,27 @@ def depth_cost(orders, quantity):
                 average=cost / filled if filled else None, complete=remaining == 0)
 
 
-def quote_purchase(client, type_id, quantity, hub, *, freight=None, volume=None):
-    scope = market.hub_scope(hub)
-    quote, depth = market.quote(client, type_id, scope, depth=100000)
+def quote_purchase(client, type_id, quantity, hub, *, freight=None, volume=None, book=None):
+    """Depth-priced purchase. `book` is this type's entry of `market.depths`, when the caller read many."""
+    if book is None:
+        book = market.depths(client, [type_id], market.hub_scope(hub))[type_id]
+    if isinstance(book, Exception):
+        raise book
+    depth, meta = book
     result = depth_cost(depth['sell'], quantity)
-    result.update(hub=hub, as_of=market.iso_utc(quote.meta.last_modified), expires=market.iso_utc(quote.meta.expires))
+    result.update(hub=hub, as_of=market.iso_utc(meta.last_modified), expires=market.iso_utc(meta.expires))
     result['freight'] = (freight.unit_cost(volume * result['filled'], result['cost']) if volume is not None else None) if freight else 0
     result['landed_cost'] = result['cost'] + result['freight'] if result['freight'] is not None else None
     return result
 
 
-def historical_use(facts, book, recipes, invention, facilities, since):
-    """Per-facility input use; preserve ledger's ME and decryptor assumptions."""
+def historical_use(facts, book, recipes, invention, facilities, since, skip=frozenset()):
+    """Per-facility input use; preserve ledger's ME and decryptor assumptions. `skip` holds blueprint
+    types of paused lines: neither building nor inventing them counts as use that will continue."""
     used = Counter()
     for j in facts.jobs:
+        if (j['product_type_id'] if j['activity_id'] == 8 else j['blueprint_type_id']) in skip:
+            continue
         if j.get('facility_id') not in facilities or j['start_date'] < since or j.get('status') in ('cancelled', 'reverted'):
             continue
         cost = book.jobs.get(j['job_id'])
@@ -89,11 +96,17 @@ def invention_pipeline(snap, recipes, invention, book):
     return rows
 
 
-def forecast(snap, usage, *, days, history_days, lead_days, facilities, plan_check=None, downstream=None):
-    stock = Counter()
+def forecast(snap, usage, *, days, history_days, lead_days, facilities, plan_check=None, downstream=None,
+             local=None):
+    """`local` is the location of the market next to the site: stock there is owned and a short haul away,
+    so it is netted from what to buy, but a line still stops until somebody moves it."""
+    stock, nearby = Counter(), Counter()
     for a in snap.assets:
         if a['root'] in facilities:
             stock[a['root'], a['type_id']] += max(0, a.get('quantity', 0))
+        elif local is not None and a['root'] == local:
+            nearby[a['type_id']] += max(0, a.get('quantity', 0))
+    at_hub = Counter(nearby)
     scheduled = defaultdict(list)
     now = moment(snap.now)
     horizon = now + timedelta(days=days)
@@ -119,30 +132,41 @@ def forecast(snap, usage, *, days, history_days, lead_days, facilities, plan_che
         steps = max(1, math.ceil(days))
         events = sorted(events + [(now + timedelta(days=days * n / steps), residual / steps, 'recent usage')
                                   for n in range(1, steps + 1)], key=lambda x: x[0])
-        balance = stock[key]
-        depleted = None
-        first_block = None
-        for at, qty, label in events:
-            balance -= qty
-            if balance < 0 and depleted is None:
-                depleted, first_block = timestamp(at.isoformat()), label
-        if depleted is None and rate > 0:
-            depleted = timestamp((horizon + timedelta(days=max(0, balance) / rate)).isoformat())
+
+        def runs_out(balance):
+            for at, qty, label in events:
+                balance -= qty
+                if balance < 0:
+                    return timestamp(at.isoformat()), label
+            if rate > 0:
+                return timestamp((horizon + timedelta(days=balance / rate)).isoformat()), None
+            return None, None
+
+        need = max(planned, rate * days)
+        owned = stock[key] + nearby[tid]      # hub stock is allocated once, to the first facility needing it
+        depleted, first_block = runs_out(stock[key])
+        without_purchase, _ = runs_out(owned)
         known = snap.complete('assets') and not stale
-        buy = max(0, math.ceil(max(planned, rate * days) - stock[key])) if known else None
-        deadline = timestamp((moment(depleted) - timedelta(days=lead_days)).isoformat()) if depleted else None
+        buy = max(0, math.ceil(need - owned)) if known else None
+        move = min(nearby[tid], max(0, math.ceil(need - stock[key])))
+        nearby[tid] -= move
+        deadline = timestamp((moment(without_purchase) - timedelta(days=lead_days)).isoformat()) if without_purchase else None
         bridge_demand = sum(q for at, q, _ in events if at <= now + timedelta(days=lead_days))
         result.append(dict(facility_id=fac, type_id=tid, held=stock[key] if known else None,
+                           held_at_hub=at_hub[tid] if known else None, move_from_hub=move if known else None,
+                           need=math.ceil(need), lead_need=math.ceil(bridge_demand),
                            daily_use=rate, planned_need=planned, buy=buy, depletion=depleted if known else None,
                            first_blocked=first_block if known else None, order_by=deadline if known else None,
                            bid_fallback_by=deadline if known else None,
-                           bridge_buy=max(0, math.ceil(bridge_demand - stock[key])) if known else None))
+                           bridge_buy=max(0, math.ceil(bridge_demand - owned)) if known else None))
     return dict(generated=snap.now, days=days, history_days=history_days, lead_days=lead_days, items=result,
                 documents=snap.documents, warnings=snap.warnings + (['asset balance is older than installs; refresh before buying'] if stale else []),
                 assumptions=['Open buy orders are not stock. Their fallback deadline is the purchase deadline.',
                              'Demand is the greater of scheduled/expected demand and recent usage over the horizon, not their sum.',
                              'Recent use is averaged over calendar days; invention outputs are expectations.',
-                             'Stock includes Deliveries and containers: move it into an installable hangar before use.'])
+                             'Stock includes Deliveries and containers: move it into an installable hangar before use.',
+                             'Stock at the local hub (held_at_hub) is netted from purchases and deadlines; depletion '
+                             'and first_blocked are for the facility alone, so move it there (move_from_hub).'])
 
 
 def replenish(snap, facts, recipes, invention, book, hub, *, days=14, history_days=30, targets=None, orders=None):

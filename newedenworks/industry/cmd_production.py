@@ -57,6 +57,7 @@ def configure(p):
             r.add_argument('--input-hub', default='jita')
             r.add_argument('--no-prices', action='store_true')
             r.add_argument('--round', type=int)
+            add_skip(r)
         elif action == 'replenish':
             r.add_argument('--days', type=float, default=14)
             r.add_argument('--history-days', type=float, default=30)
@@ -77,6 +78,12 @@ def configure(p):
     f.add_argument('--reason', help='evidence for these settings at this date')
     f.add_argument('--apply', action='store_true', help='record after showing the replay impact; without this only preview')
     f.add_argument('--json', action='store_true')
+
+
+def add_skip(parser):
+    parser.add_argument('--skip', action='append', default=[], metavar='PRODUCT',
+                        help="leave a paused line's builds and inventions out of recent use and expected output "
+                             '(repeatable; planning.never_build is always left out). Lines of a saved round stay')
 
 
 def _context(args):
@@ -147,7 +154,7 @@ def _print(doc, machine):
     elif 'items' in doc:
         rows = doc['items']
         if 'lead_days' in doc:
-            cols = ('type', 'facility_id', 'held', 'daily_use', 'buy', 'bridge_buy', 'first_blocked', 'depletion', 'order_by', 'open_bid_units')
+            cols = ('type', 'facility_id', 'held', 'move_from_hub', 'daily_use', 'buy', 'bridge_buy', 'first_blocked', 'depletion', 'order_by', 'open_bid_units')
         elif rows and 'action' in rows[0]:
             cols = ('type', 'listed', 'held_at_hub', 'held_elsewhere', 'manufacturing', 'copy_units', 'invention_expected', 'action', 'list_or_haul')
         else:
@@ -276,13 +283,56 @@ def _facility(args):
     _print(doc, args.json)
 
 
-def _pipeline_materials(snap, book, recipes, invention, op, site, days, plan_check=None):
+def skipped_products(client, op, specs):
+    """{product type id: name} of the paused lines: --skip and the operation file's never_build."""
+    return dict(market.resolve_type(client, str(spec)) for spec in dict.fromkeys((*op.planning.never_build, *specs)))
+
+
+def supply_forecast(conn, client, op, site, snap, *, days, history_days, lead_days, hub=None, input_hub='jita',
+                    round_id=None, skip=None):
+    """(forecast document, ledger book): the input runway of `production supply`, without market prices.
+
+    `hub` is the market next to the site. Stock there counts as owned unless it is also the hub the
+    inputs are bought at, where it still needs hauling."""
+    facts, book, recipes, invention = _facts(conn, snap.now)
+    plan_check = None
+    active = conn.execute('SELECT id FROM production_rounds WHERE site=? AND closed_at IS NULL', (site.name,)).fetchone()
+    if round_id or active:
+        plan = store.get_round(conn, round_id or active['id'])
+        if plan['site'] != site.name:
+            raise RuntimeError('--round belongs to another site')
+        plan_check = production.check_round(plan, snap)
+    facilities = {op.facility(k).location_id for k in site.facility_keys()}
+    since = store.timestamp((reports.moment(snap.now) - timedelta(days=history_days)).isoformat())
+    skip = skip or {}
+    paused = {r.blueprint_id for r in recipes.values() if r.product_id in skip}
+    usage = reports.historical_use(facts, book, recipes, invention, facilities, since, paused)
+    downstream, pipeline = _pipeline_materials(snap, book, recipes, invention, op, site, days, plan_check, skip)
+    local = market.get_hub(hub).station_id if hub and hub != input_hub else None
+    doc = reports.forecast(snap, usage, days=days, history_days=history_days, lead_days=lead_days,
+                           facilities=facilities, plan_check=plan_check, downstream=downstream, local=local)
+    doc['invention_pipeline'] = pipeline
+    doc['last_ledger_sync'] = ledger_db.last_sync(conn)
+    doc['assumptions'].append('Expected invention builds use ME0 and currently free, measured factory capacity; unknown timings are excluded.')
+    if skip:
+        doc['assumptions'].append('Left out of recent use and expected output as paused lines: ' + ', '.join(sorted(skip.values())) + '.')
+    return doc, book
+
+
+def open_bids(snap, type_id, location=None):
+    """This installation's open buy orders for a type, best price first."""
+    rows = [o for o in snap.orders if o.get('is_buy_order', o.get('is_buy')) and o.get('state') in ('open', 'active')
+            and o['type_id'] == type_id and (location is None or o.get('location_id') == location)]
+    return sorted(rows, key=lambda o: -(o.get('price') or 0))
+
+
+def _pipeline_materials(snap, book, recipes, invention, op, site, days, plan_check=None, skip=()):
     """Expected downstream builds, after explicit builds, capped by free measured factory capacity."""
     from .cmd_restock import build_requirements
     fac = op.facility(site.facility_for('manufacturing'))
     labs = op.facility(site.facility_for('invention'))
     pipeline = [r for r in reports.invention_pipeline(snap, recipes, invention, book)
-                if r['facility_id'] == labs.location_id]
+                if r['facility_id'] == labs.location_id and r['product_id'] not in skip]
     remaining = [r for r in (plan_check or {}).get('lines', []) if r['state'] not in ('installed', 'changed')]
     for row in remaining:
         if row['activity_id'] == 8:
@@ -371,8 +421,8 @@ def cmd_production(args):
         doc['warnings'].append('own sales and realized costs come from the ledger; sync before comparing projections')
     else:
         with contextlib.closing(_read_ledger()) as conn:
-            facts, book, recipes, invention = _facts(conn, snap.now)
             if args.production_action == 'replenish':
+                facts, book, recipes, invention = _facts(conn, snap.now)
                 targets = {}
                 for spec in args.target:
                     name, sep, qty = spec.rpartition('=')
@@ -389,38 +439,28 @@ def cmd_production(args):
                 doc['last_ledger_sync'] = ledger_db.last_sync(conn)
                 doc['warnings'].append('sales are from the ledger; run ledger sync before replenishment; open orders are read live')
             else:
-                plan_check = None
-                active = conn.execute('SELECT id FROM production_rounds WHERE site=? AND closed_at IS NULL', (site.name,)).fetchone()
-                if args.round or active:
-                    plan = store.get_round(conn, args.round or active['id'])
-                    if plan['site'] != site.name:
-                        raise RuntimeError('--round belongs to another site')
-                    plan_check = production.check_round(plan, snap)
-                facilities = {op.facility(k).location_id for k in site.facility_keys()}
-                since = store.timestamp((reports.moment(snap.now) - timedelta(days=args.history_days)).isoformat())
-                usage = reports.historical_use(facts, book, recipes, invention, facilities, since)
-                downstream, pipeline = _pipeline_materials(snap, book, recipes, invention, op, site, args.days, plan_check)
-                doc = reports.forecast(snap, usage, days=args.days, history_days=args.history_days,
-                                       lead_days=args.lead_days, facilities=facilities, plan_check=plan_check, downstream=downstream)
-                doc['invention_pipeline'] = pipeline
-                doc['last_ledger_sync'] = ledger_db.last_sync(conn)
-                doc['assumptions'].append('Expected invention builds use ME0 and currently free, measured factory capacity; unknown timings are excluded.')
+                doc, book = supply_forecast(conn, client, op, site, snap, days=args.days, history_days=args.history_days,
+                                            lead_days=args.lead_days, hub=args.hub or site.hub, input_hub=args.input_hub,
+                                            round_id=args.round, skip=skipped_products(client, op, args.skip))
+                buying = [] if args.no_prices else [r['type_id'] for r in doc['items'] if r['buy']]
+                books = {source: market.depths(client, buying, market.hub_scope(source))
+                         for source in dict.fromkeys((hub, args.input_hub))} if buying else {}
+                infos = universe.type_info(client, buying) if buying else {}
+                route = op.freight.get(site.freight_in) if site.freight_in else None
                 for row in doc['items']:
-                    row['open_bid_units'] = sum((o.get('volume_remain') or 0) for o in snap.orders
-                                                if o.get('is_buy_order', o.get('is_buy')) and o.get('state') in ('open', 'active') and o['type_id'] == row['type_id'])
-                    row['open_bid_units'] = row['open_bid_units'] if snap.complete('orders') else None
+                    tid = row['type_id']
+                    row['open_bid_units'] = (sum(o.get('volume_remain') or 0 for o in open_bids(snap, tid))
+                                             if snap.complete('orders') else None)
                     if not args.no_prices and row['buy']:
-                        tid = row['type_id']
-                        info = universe.type_info(client, [tid]).get(tid)
-                        volume = info.packaged_volume if info else None
-                        route = op.freight.get(site.freight_in) if site.freight_in else None
+                        volume = infos[tid].packaged_volume if tid in infos else None
                         purchases = [('local_purchase', row['buy'], hub, None),
                                      ('hub_purchase', row['buy'], args.input_hub, route)]
                         if row['bridge_buy']:
                             purchases.append(('bridge_purchase', row['bridge_buy'], hub, None))
                         for key, quantity, source, freight in purchases:
                             try:
-                                row[key] = reports.quote_purchase(client, tid, quantity, source, freight=freight, volume=volume)
+                                row[key] = reports.quote_purchase(client, tid, quantity, source, freight=freight,
+                                                                  volume=volume, book=books[source][tid])
                             except (esi.EsiError, RuntimeError) as err:
                                 doc['warnings'].append(f'{key} {tid}: {err}; no substitute quote')
                 if not args.no_prices:

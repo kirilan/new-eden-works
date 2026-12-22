@@ -82,6 +82,7 @@ newedenworks/
     job_times.py     measured hours per run from job history and run fitting into finish windows
     cmd_industry.py, industry_status.py   industry status, can-build and blueprints
     job_alerts.py    industry jobs in the Telegram alerts
+    bids.py          the bids command: standing buy orders at the site's local market (the `planetary.factory_inputs` hook adds PI)
     production*.py, cmd_production.py   the saved production workflow (rounds, supply, replenish, scan, facility)
   localtime.py       time zones and daily windows (finish windows, quiet hours, local_time())
   orders.py          character/corporation order fetching, normalisation, access (consent vs role) diagnosis

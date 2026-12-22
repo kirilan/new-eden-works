@@ -1,6 +1,6 @@
 ---
 name: supply-run
-description: Plan a restock trip for an EVE Online industry operation run with New Eden Works - work out what the planned builds and inventions need, net it against the stock the characters already hold, fit it to the hauler's cargo or a courier contract, check prices against their normal, and produce a Multibuy paste list. Use when the user says "check inventory and plan a supply run", "calculate the restock trip", "do I need anything from the hub", "we ran out of materials", or asks what to buy for the next jobs.
+description: Plan a restock trip for an EVE Online industry operation run with New Eden Works - work out what the planned builds and inventions need, net it against the stock the characters already hold, fit it to the hauler's cargo or a courier contract, check prices against their normal, and produce a Multibuy paste list. Use when the user says "check inventory and plan a supply run", "calculate the restock trip", "do I need anything from the hub", "we ran out of materials", "which buy orders am I missing", or asks what to buy for the next jobs.
 ---
 
 # Supply run: what to buy and haul
@@ -94,6 +94,11 @@ user about dip extras: list each with depth, extra units, ISK and m3, and give b
   not refunded. Bid only where that gap stays above a few percent, re-measure every visit, size bids for
   the next trip's horizon, and reprice them on each visit: only the issuing character can modify an
   order, and only from its region within its trading range. Check `orders --buy` before saying a bid exists.
+  "Which buy orders am I missing" at the site's own market is one command: `bids --site NAME`, with
+  `--skip PRODUCT` for each paused line. It nets owned stock, adds what factory colonies import, and
+  gives quantity, price and saving per input, plus what to buy now because a bid may not fill in time.
+  Before handing the list over, check its use per day against a heavy week and the playbook's own
+  fill history: a bid far under what the region pays may sit unfilled.
 - **Courier freight** (personal or remote sites): the site's `freight_in` route prices the haul per m3 plus
   collateral with a minimum per contract. Batch inputs so the minimum stays small. Compare the landed hub
   cost with buying from a local market (`market --hub KEY`) before choosing.

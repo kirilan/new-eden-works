@@ -82,8 +82,21 @@ TOOLS = (
          description="Input runway: depletion per input, the first blocked line, purchase deadlines and "
                      "depth-priced purchases.",
          input_schema=schema(site=SITE, days=integer("days to plan", 1), lead_days=integer("days a purchase takes", 0),
-                             hub=string("hub to buy at")),
-         args=flags(site="--site", days="--days", lead_days="--lead-days", hub="--hub")),
+                             hub=string("local market next to the site"), skip=strings("paused products to leave out")),
+         args=flags(site="--site", days="--days", lead_days="--lead-days", hub="--hub", skip="--skip")),
+    Tool("bids", command=("bids",), title="Standing buy orders",
+         description="Buy orders a site is missing at its local market, and which open ones are outbid, too small or "
+                     "not worth it: quantity, price and saving against buying outright, for the site's jobs and "
+                     "factory colonies. buy_now is what a bid cannot be waited for. Advice only.",
+         input_schema=schema(site=SITE, hub=string("market to bid at (default: the site's hub)"),
+                             input_hub=string("market to haul from otherwise (default jita)"),
+                             days=integer("days of use to cover (default 14)", 1),
+                             history_days=integer("days of jobs the use is measured from (default 7)", 1),
+                             lead_days=integer("days a bid is given to fill (default 2)", 0),
+                             skip=strings("paused products to leave out"),
+                             min_saving=number("least saving in percent worth a bid (default 3)")),
+         args=flags(site="--site", hub="--hub", input_hub="--input-hub", days="--days", history_days="--history-days",
+                    lead_days="--lead-days", skip="--skip", min_saving="--min-saving")),
     Tool("production_replenish", command=("production", "replenish"), title="Production replenish",
          description="Sold-out or low listings against held, listed and incoming output, per hub.",
          input_schema=schema(site=SITE, hub=string("hub key, e.g. jita"), days=integer("days of sales", 1)),

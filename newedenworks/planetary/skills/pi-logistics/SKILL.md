@@ -31,6 +31,9 @@ hourly external input burn and final output rate from the local SDE schematics, 
 - **Fill % and m3** against each pad's capacity (`10,000 m3` launchpad, `12,000 m3` storage).
 - **Runway remaining (hours)** across all external inputs routed out of each factory pad.
 - **Status & alerts:**
+  - `DRY` — ESI's last snapshot had stock, but the routed burn rate has used it up since: an estimate, because
+    ESI recalculates a colony only when it is opened. Runway is always counted down from the last update;
+    fill and contents are not. If the user says they refilled it, believe them and ask them to open the colony.
   - `EMPTY` — a factory pad is missing one or more required inputs (`0h` runway).
   - `WRONG_ITEM` — a commodity sits in a pad that matches none of its routes (e.g., swapped launchpads
     on a 2-LP P2→P4 colony).
@@ -87,7 +90,7 @@ any local buy-order surpluses with the pool holder as a head start on the next r
 
 When the user says "check if I loaded everything correctly":
 1. Run `neworks colonies --pads [--system SYSTEM] --json`.
-2. Verify every factory pad shows `OK` (no `EMPTY`, no `WRONG_ITEM`) and all expected inputs are present
+2. Verify every factory pad shows `OK` (no `EMPTY`, `DRY` or `WRONG_ITEM`) and all expected inputs are present
    in matching ratios.
 3. If any pad still shows `EMPTY`, flag the exact character, planet, and pad — and note the 10-minute
    ESI planet cache if they just finished dropping.

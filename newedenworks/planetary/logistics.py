@@ -7,14 +7,15 @@ colony recipes, character names, or systems are hardcoded.
 Caveat inherited from ESI: CCP recalculates a colony's pin contents only when a character opens
 that colony in the game client (though POCO imports/exports update launchpad contents right away
 and cache for ~10 minutes). Reports always surface each colony's `last_update` timestamp so stale
-snapshots are never mistaken for live stock.
+snapshots are never mistaken for live stock, and with `now` the runway is what should be left of it:
+the snapshot's runway minus the hours since. Contents and fill stay as ESI last reported them.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .. import render
 
@@ -102,8 +103,9 @@ class PadStatus:
     intermediates: frozenset[int]       # commodities both produced into and consumed from this pad
     contents: dict[int, int]            # raw ESI contents: type_id -> quantity
     unexpected: dict[int, int]          # items sitting in this pad that match no route
-    runway_hours: float | None          # None if not a factory input pad
-    status: str                         # "OK", "LOW", "EMPTY", "FULL", "WRONG_ITEM"
+    runway_hours: float | None          # estimated now; None if not a factory input pad
+    status: str                         # "OK", "LOW", "DRY", "EMPTY", "FULL", "WRONG_ITEM"
+    runway_at_update_hours: float | None = None   # what the reported contents were good for
 
 
 @dataclass(frozen=True)
@@ -126,10 +128,33 @@ class ColonyAudit:
     export_items: dict[int, int]        # current final outputs held across pads
     export_m3: float
     warnings: tuple[str, ...]
+    hours_since_update: float | None = None      # None when not projected to a moment
+    dry_at: str | None = None           # when the first pad's reported inputs run (or ran) out
 
 
-def analyze_colony(colony, document: dict | None, names: dict[int, str]) -> ColonyAudit:
-    """Inspect a colony's launchpads/storage pins, routes, contents, and runway."""
+def _parse_utc(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def analyze_colony(colony, document: dict | None, names: dict[int, str],
+                   now: datetime | None = None) -> ColonyAudit:
+    """Inspect a colony's launchpads/storage pins, routes, contents, and runway.
+
+    ESI reports contents as of `last_update`, so a pad filled five days ago still reads as full. With
+    `now`, the hours since then are taken off the runway, and a pad whose reported inputs must be used
+    up by now is `DRY` (an estimate) rather than `OK`; `EMPTY` stays what ESI itself reported."""
+    updated = _parse_utc(colony.last_update)
+    elapsed = max(0.0, (now - updated).total_seconds() / 3600.0) if now is not None and updated else None
     layout = colony.layout
     sys_name = names.get(colony.solar_system_id) if colony.solar_system_id else None
     sys_name = sys_name or (f"system {colony.solar_system_id}" if colony.solar_system_id else "-")
@@ -195,11 +220,14 @@ def analyze_colony(colony, document: dict | None, names: dict[int, str]) -> Colo
         if isinstance(row, dict):
             colony_produced.update(int(k) for k in (row.get("out") or {}))
             colony_consumed.update(int(k) for k in (row.get("in") or {}))
+    # What this colony extracts and refines itself is not an import either, however it passes the pads.
+    colony_produced.update(e.product_type_id for e in layout.extractors if e.product_type_id)
     colony_intermediates = colony_produced & colony_consumed
     final_outputs = colony_produced - colony_consumed
 
     pads: list[PadStatus] = []
     warnings: list[str] = []
+    dry: list[str] = []
     export_items: dict[int, int] = {}
     lp_num = 0
     st_num = 0
@@ -232,6 +260,9 @@ def analyze_colony(colony, document: dict | None, names: dict[int, str]) -> Colo
         runway: float | None = None
         if ext_inputs:
             runway = min(cont.get(tid, 0) / rate for tid, rate in ext_inputs.items())
+        reported = runway
+        if runway is not None and elapsed is not None:
+            runway = max(0.0, runway - elapsed)
 
         # Collect exportable finished goods currently sitting in this pad.
         for tid in pad_final_out:
@@ -247,9 +278,12 @@ def analyze_colony(colony, document: dict | None, names: dict[int, str]) -> Colo
             status = "WRONG_ITEM"
             bad = ", ".join(f"{_commodity_name(t, names, document)} x{q:,}" for t, q in unexpected.items())
             warnings.append(f"{label}: unexpected item(s) {bad}")
-        elif runway is not None and runway <= 0.0:
+        elif reported is not None and reported <= 0.0:
             status = "EMPTY"
             warnings.append(f"{label}: missing required input(s)")
+        elif runway is not None and runway <= 0.0:
+            status = "DRY"
+            dry.append(label)
         elif fill_pct >= FULL_PAD_PCT and not ext_inputs:
             status = "FULL"
         elif runway is not None and runway < LOW_RUNWAY_HOURS:
@@ -264,6 +298,7 @@ def analyze_colony(colony, document: dict | None, names: dict[int, str]) -> Colo
             intermediates=pad_inter, contents=cont, unexpected=unexpected,
             runway_hours=round(runway, 1) if runway is not None else None,
             status=status,
+            runway_at_update_hours=round(reported, 1) if reported is not None else None,
         ))
 
     has_ext = bool(layout.extractors)
@@ -278,6 +313,15 @@ def analyze_colony(colony, document: dict | None, names: dict[int, str]) -> Colo
     else:
         kind = "idle"
 
+    reported_runways = [p.runway_at_update_hours for p in pads if p.runway_at_update_hours is not None]
+    dry_at = (_iso(updated + timedelta(hours=min(reported_runways)))
+              if updated and reported_runways else None)
+    ended = [e for e in layout.extractors if (end := _parse_utc(e.expiry_time)) and now is not None and end <= now]
+    if ended:
+        warnings.append(f"{len(ended)} of {len(layout.extractors)} extractor(s) have expired: restart them in-game")
+    if dry:
+        warnings.append(f"{', '.join(dry)}: should have run dry (first about {dry_at}); estimated from the "
+                        f"contents ESI reported at {_iso(updated)}")
     runways = [p.runway_hours for p in pads if p.runway_hours is not None]
     min_runway = min(runways) if runways else None
     export_m3 = round(sum(q * commodity_volume(t, document) for t, q in export_items.items()), 1)
@@ -293,6 +337,7 @@ def analyze_colony(colony, document: dict | None, names: dict[int, str]) -> Colo
         pads=tuple(pads), min_runway_hours=min_runway,
         export_items=export_items, export_m3=export_m3,
         warnings=tuple(warnings),
+        hours_since_update=round(elapsed, 1) if elapsed is not None else None, dry_at=dry_at,
     )
 
 
@@ -547,6 +592,8 @@ def audit_doc(audit: ColonyAudit, names: dict[int, str], document: dict | None) 
         "facilities_total": audit.facilities_total,
         "facilities_started": audit.facilities_started,
         "min_runway_hours": audit.min_runway_hours,
+        "hours_since_update": audit.hours_since_update,
+        "dry_at": audit.dry_at,
         "export_m3": audit.export_m3,
         "export_items": [
             {"type_id": t, "name": _commodity_name(t, names, document), "quantity": q,
@@ -563,6 +610,7 @@ def audit_doc(audit: ColonyAudit, names: dict[int, str], document: dict | None) 
                 "used_m3": pad.used_m3,
                 "fill_pct": pad.fill_pct,
                 "runway_hours": pad.runway_hours,
+                "runway_at_update_hours": pad.runway_at_update_hours,
                 "status": pad.status,
                 "inputs_per_hour": [
                     {"type_id": t, "name": _commodity_name(t, names, document), "rate": round(r, 2)}
@@ -702,7 +750,7 @@ def render_pads(audits: list[ColonyAudit], names: dict[int, str], document: dict
                 prod,
                 pad.label,
                 f"{pad.fill_pct:.0f}% ({pad.used_m3:,.0f} m3)",
-                _fmt_hours(pad.runway_hours),
+                "0h (DRY)" if pad.status == "DRY" else _fmt_hours(pad.runway_hours),
                 pad.status,
                 _fmt_items(pad.contents, names, document),
             ])
@@ -714,6 +762,9 @@ def render_pads(audits: list[ColonyAudit], names: dict[int, str], document: dict
     )]
     if all_warnings:
         out.append("\nALERTS:\n" + "\n".join(f"  ! {w}" for w in all_warnings))
+    if any(a.hours_since_update is not None for a in audits):
+        out.append("\n* fill and contents are as of each colony's last update (ESI recalculates one only when "
+                   "it is opened in-game); runway and status are estimated now, at the routed burn rate")
     return "\n".join(out)
 
 

@@ -697,7 +697,7 @@ def structure_book(client: esi_mod.Esi, structure_id: int, reader: str | None = 
     for tok in readers:
         try:
             rows, meta = client.get_all_meta(f"/markets/structures/{structure_id}",
-                                              token=tok["access_token"])
+                                              token=tok["access_token"], workers=4)
         except esi_mod.EsiError as err:
             if "HTTP 403" in str(err) or "HTTP 401" in str(err):
                 refused.append(str(tok.get("character_name") or tok.get("character_id")))
@@ -829,6 +829,22 @@ def _read_books(client: esi_mod.Esi, type_ids: Sequence[int], scope: Scope) -> d
     path_of = {type_id: book_path(scope.region_id, type_id) for type_id in type_ids}
     answers = client.get_many_meta(list(path_of.values()))
     return {type_id: answers.get(path_of[type_id]) for type_id in type_ids}
+
+
+def depths(client: esi_mod.Esi, type_ids: Iterable[int], scope: Scope,
+           count: int = 100_000) -> dict[int, tuple[dict[str, list[dict]], esi_mod.Meta] | Exception]:
+    """Both sides of many books at once, read in parallel: `({"sell": [...], "buy": [...]}, Meta)`, or the
+    Exception that kept a book from being read. An unread book is never an empty one."""
+    out: dict[int, tuple[dict[str, list[dict]], esi_mod.Meta] | Exception] = {}
+    for type_id, answer in _read_books(client, list(dict.fromkeys(type_ids)), scope).items():
+        if answer is None:
+            out[type_id] = esi_mod.EsiError("no answer")
+        elif isinstance(answer, Exception):
+            out[type_id] = answer
+        else:
+            rows, meta = answer
+            out[type_id] = (_order_depth([(scope.region_id, r) for r in _scope_rows(rows, scope)], count), meta)
+    return out
 
 
 def book_figures(client: esi_mod.Esi, type_ids: Iterable[int], scope: Scope, *,
