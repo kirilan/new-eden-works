@@ -29,7 +29,8 @@ neworks operation playbook                                         # this instal
   from what you know about the structure: `"structure": "raitaru"`, `"security": "null"`,
   `"rigs": {"manufacturing": {"me": "t1", "te": "t1"}}`. A derived bonus is
   (1 - hull bonus) x (1 - rig bonus x security multiplier). The security multiplier is 1.0 in high-sec, 1.9 in
-  low-sec and 2.1 in null-sec. A Raitaru with T1 manufacturing rigs in null-sec comes to a material
+  low-sec and 2.1 in null-sec; for reactor rigs (`reaction`) it is only 1.0 in low-sec and 1.1 in null-sec,
+  so a null-sec Tatara with T2 reactor rigs comes to 0.9736 material and 0.552 time. A Raitaru with T1 manufacturing rigs in null-sec comes to a material
   multiplier of 0.9484 and a time multiplier of 0.493. Engineering complexes' job-cost reduction is not
   modelled, and rig bonuses are assumed to cover every product built there.
 - **Hubs** add markets beyond the five built-in ones: `location_id`, `region_id`, optional `system_id`,

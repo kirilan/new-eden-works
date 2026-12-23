@@ -39,6 +39,14 @@ class DeriveTest(unittest.TestCase):
         material, _time, _ = operation.derive("azbel", "high", {"manufacturing": {"me": "t2"}})
         self.assertAlmostEqual(material["manufacturing"], 0.99 * (1 - 0.024), places=6)
 
+    def test_reactor_rig_uses_its_own_security_multiplier(self):
+        rigs = {"reaction": {"me": "t2", "te": "t2"}}
+        for security, factor in (("low", 1.0), ("null", 1.1), ("wormhole", 1.1)):
+            with self.subTest(security=security):
+                material, time, _ = operation.derive("tatara", security, rigs)
+                self.assertAlmostEqual(material["reaction"], 1 - 0.024 * factor, places=6)
+                self.assertAlmostEqual(time["reaction"], 0.75 * (1 - 0.24 * factor), places=6)
+
     def test_refuses_what_it_does_not_know(self):
         for args in (("fortizar", "null", None), ("raitaru", "deep", None),
                      ("raitaru", "null", {"cooking": {"me": "t1"}}),

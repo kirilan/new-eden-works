@@ -82,6 +82,9 @@ STRUCTURES: dict[str, dict] = {
 RIG_ME = {"t1": 0.020, "t2": 0.024}
 RIG_TE = {"t1": 0.20, "t2": 0.24}
 SECURITY_MULTIPLIER = {"high": 1.0, "low": 1.9, "null": 2.1, "wormhole": 2.1}
+# Reactor rigs scale far less than engineering rigs: their dogma says 1.0 in low-sec and 1.1 in null-sec
+# and wormholes. They have no high-sec value (the reactions they cover cannot run there), so 1.0 is neutral.
+REACTOR_SECURITY_MULTIPLIER = {"high": 1.0, "low": 1.0, "null": 1.1, "wormhole": 1.1}
 OWNERS = ("corp", "personal")
 
 
@@ -248,14 +251,15 @@ def derive(structure: str | None, security: str | None, rigs: dict | None) -> tu
     """Material and time multipliers per activity from a structure, its rigs and the security class.
 
     material = (1 - role ME) * (1 - rig ME * security); time = (1 - role TE) * (1 - rig TE * security).
+    Reactor rigs have their own, smaller security multiplier.
     The engineering-complex role bonus applies to manufacturing (material and time) and to science
     (time); a refinery's to reactions. Returns (material, time, notes)."""
     notes: list[str] = []
     hull = STRUCTURES.get((structure or "station").lower())
     if hull is None:
         raise OperationError(f"unknown structure '{structure}' - one of {', '.join(STRUCTURES)}")
-    sec = SECURITY_MULTIPLIER.get((security or "high").lower())
-    if sec is None:
+    security = (security or "high").lower()
+    if security not in SECURITY_MULTIPLIER:
         raise OperationError(f"unknown security '{security}' - one of {', '.join(SECURITY_MULTIPLIER)}")
     material: dict[str, float] = {}
     time: dict[str, float] = {}
@@ -270,6 +274,7 @@ def derive(structure: str | None, security: str | None, rigs: dict | None) -> tu
                 raise OperationError(f"rigs.{activity}.{key}: '{rig[key]}' is not t1 or t2")
     for activity in ACTIVITIES:
         rig = rigs.get(activity) or {}
+        sec = (REACTOR_SECURITY_MULTIPLIER if activity == "reaction" else SECURITY_MULTIPLIER)[security]
         role_me = role_te = 0.0
         if hull["kind"] == "engineering" and activity == "manufacturing":
             role_me, role_te = hull["me"], hull["te"]
