@@ -66,7 +66,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date as _date
+from datetime import date as _date, datetime, timedelta
 
 from ..industry import recipes as industry
 from .. import ledger_db
@@ -343,8 +343,40 @@ def load(conn: sqlite3.Connection) -> Facts:
     )
 
 
+# A document missing from the polls for less than this is an ESI outage, not a change of what we can read.
+PARTIAL_POLL_GRACE = timedelta(hours=24)
+
+
+def complete_polls(polls: list[dict]) -> list[dict]:
+    """The holdings polls that can be compared, partial ones left out.
+
+    ESI at times refuses one owner's assets or orders for a poll or two; the stock behind them has not
+    moved. So a poll that read only part of what the last complete one read is skipped when the missing
+    documents come back, or while they have been gone for less than `PARTIAL_POLL_GRACE`. Gone for
+    longer (a consent withdrawn, a corporation role lost), the shorter list is the new normal and its
+    polls count again, from a new baseline."""
+    kept: list[dict] = []
+    known: set[str] = set()
+    k = 0
+    while k < len(polls):
+        sources = set(polls[k].get("sources") or [])
+        if kept and sources < known:
+            back = next((j for j in range(k + 1, len(polls))
+                         if not set(polls[j].get("sources") or []) < known), None)
+            if back is not None:
+                k = back
+                continue
+            gone = datetime.fromisoformat(polls[-1]["as_of"]) - datetime.fromisoformat(polls[k]["as_of"])
+            if gone < PARTIAL_POLL_GRACE:
+                break
+        kept.append(polls[k])
+        known = sources
+        k += 1
+    return kept
+
+
 def colony_output(facts: Facts, commodities: frozenset) -> tuple[list[tuple[str, int, float]], str | None]:
-    """What our colonies made, read off the holdings polls: ([(date, type, units)], baseline moment).
+    """What our colonies made, read off the holdings polls: ([(date, type, units)], first poll's moment).
 
     Per type, the running figure since the first poll is holdings now less holdings then, plus what we
     sold, less what we bought, in between (trades between our own wallets move nothing). Each time it
@@ -352,9 +384,10 @@ def colony_output(facts: Facts, commodities: frozenset) -> tuple[list[tuple[str,
     planet, or a sale whose document ESI had not refreshed yet - is not negative output, and output
     only counts again once the figure is back above that high, so neither can be counted twice. Output
     is dated at the first sale of the type in its interval, so that sale draws on it, else at the poll.
-    A poll that read other documents than the one before it (a character's consent or a corporation
-    role changed) starts a new baseline: holdings that merely came into view are not output."""
-    polls = facts.pi_polls
+    A poll that ESI left incomplete is skipped (`complete_polls`). One that read other documents for good
+    (a character's consent or a corporation role changed) starts a new baseline: holdings that merely
+    came into view are not output. Output measured before that stands."""
+    polls = complete_polls(facts.pi_polls)
     if not polls or not commodities:
         return [], None
     base = polls[0]
@@ -388,7 +421,7 @@ def colony_output(facts: Facts, commodities: frozenset) -> tuple[list[tuple[str,
             if figure > high[type_id] + 1e-9:
                 out.append((first_sale.get(type_id, cur["as_of"]), type_id, figure - high[type_id]))
                 high[type_id] = figure
-    return out, base["as_of"]
+    return out, polls[0]["as_of"]
 
 
 def _scope_owner_wallet(wallet: str) -> tuple[str, int]:
@@ -533,7 +566,7 @@ class _Replay:
         output, book.planetary_since = colony_output(facts, self.planetary.commodities)
         book.planetary_products = {type_id for _date, type_id, qty in output if qty > 0}
         if facts.pi_polls:
-            newest = facts.pi_polls[-1]
+            newest = complete_polls(facts.pi_polls)[-1]
             book.planetary_holdings = dict(newest["holdings"])
             book.planetary_held_at = newest["as_of"]
 

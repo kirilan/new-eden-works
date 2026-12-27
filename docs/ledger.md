@@ -92,8 +92,10 @@ offices — plus our open sell orders for every planetary commodity, and stores 
   hour old, and a sale that happened after that moment is compared to the next poll instead.
 - **A poll is all or nothing.** A document nobody may read (no consent, no Director role for the corporation
   hangars) is left out of every poll alike; one that fails this time cancels the poll, because a hangar
-  missing from one poll would look like stock vanishing and coming back as output. When the set of
-  documents read changes, the next poll starts a new baseline.
+  missing from one poll would look like stock vanishing and coming back as output. A stored poll that read only
+  part of the last complete one's documents is skipped: ESI at times refuses one owner's documents for a
+  poll or two. When documents are added, or stay missing for a day, the next poll starts a new baseline;
+  output measured before it stands.
 - **Output costs nothing** - extraction consumes no stock - and enters the pool at the first sale in its
   interval (so that sale draws on it) or at the poll. **Customs** (export and import tax), **colony
   construction** (command-centre upgrades and structures) and **command centres** bought on the market are

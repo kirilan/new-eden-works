@@ -457,6 +457,30 @@ class PlanetaryTests(unittest.TestCase):
                                       poll(3, {P2_GOOD: 520}, sources=more)]))
         self.assertEqual([(stamp(3), P2_GOOD, 20.0)], book.colony_output)
 
+    def test_a_poll_missing_a_document_for_a_while_is_skipped_and_keeps_the_baseline(self):
+        # The hangar's document failed on day 3: its stock did not vanish, nor come back as output.
+        sale = tx(2, P2_GOOD, 30, 12_000.0, buy=False, hour=18)
+        book = pi_replay(facts(transactions=[sale], polls=[
+            poll(1, {P2_GOOD: 10}), poll(2, {P2_GOOD: 50}), poll(3, {}, sources=SOURCES[:1]),
+            poll(4, {P2_GOOD: 45})]))
+        self.assertEqual([(stamp(2), P2_GOOD, 40.0), (sale["date"], P2_GOOD, 25.0)], book.colony_output)
+        self.assertEqual(stamp(1), book.planetary_since)
+        self.assertEqual([ledger.SCOPE_PLANETARY], [e.scope for e in lines(book, "revenue")])
+
+    def test_a_newest_poll_that_is_partial_does_not_empty_the_holdings(self):
+        book = pi_replay(facts(polls=[poll(1, {}), poll(2, {P2_GOOD: 50}),
+                                      poll(2, {}, hour=13, sources=SOURCES[:1])]))
+        self.assertEqual({P2_GOOD: 50}, book.planetary_holdings)
+        self.assertEqual(stamp(2), book.planetary_held_at)
+
+    def test_a_document_gone_for_a_day_is_a_new_baseline_and_earlier_output_stands(self):
+        less = SOURCES[:1]
+        book = pi_replay(facts(transactions=[tx(2, P2_GOOD, 5, 12_000.0, buy=False, hour=18)], polls=[
+            poll(1, {}), poll(2, {P2_GOOD: 50}), poll(3, {P2_GOOD: 20}, sources=less),
+            poll(5, {P2_GOOD: 27}, sources=less)]))
+        self.assertEqual([(stamp(2), P2_GOOD, 50.0), (stamp(5), P2_GOOD, 7.0)], book.colony_output)
+        self.assertEqual([ledger.SCOPE_PLANETARY], [e.scope for e in lines(book, "revenue")])
+
     def test_customs_and_construction_are_the_colonies_costs_and_stay_outside_the_total(self):
         book = pi_replay(facts(
             transactions=[tx(2, COMMAND_CENTRE, 1, 100_000.0, buy=True, wallet=PERSONAL),
