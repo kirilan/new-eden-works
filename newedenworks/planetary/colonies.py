@@ -34,6 +34,7 @@ import csv
 import io
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -616,10 +617,13 @@ def collect(client: esi_mod.Esi, args, chars) -> tuple[list, list[str]]:
     claims the scope - worth reporting separately, because only a browser login fixes it."""
     reports, failures = [], []
     need_detail = bool(getattr(args, "detail", False) or getattr(args, "pads", False) or getattr(args, "refill", False))
-    for tok, public in chars:
+    # Side by side: a layout is one request per planet, and an operation can have forty of them.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        reads = [pool.submit(character_colonies, client, tok, detail=need_detail) for tok, _public in chars]
+    for (tok, public), read in zip(chars, reads):
         name = public.get("name") or tok.get("character_name") or str(tok["character_id"])
         try:
-            reports.append(character_colonies(client, tok, detail=need_detail))
+            reports.append(read.result())
         except (esi_mod.EsiError, RuntimeError) as err:
             failures.append(f"{name}: {err}")
     return reports, failures
