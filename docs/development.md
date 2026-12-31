@@ -67,6 +67,7 @@ newedenworks/
     board.py         task fields, plans, counting installed jobs for tasks, the board document
     cmd_tasks.py     the tasks command, the jobs read, the page's edits
     review.py        finished steps and better numbers for open jobs, from one account of slots, copies and stock
+    stacks.py        who holds the materials and blueprints at each place
     world.py         the live facts a review works from
     skills/          the task-review agent skill
   cmd_dashboard.py   the dashboard plugin: the web server, its refresh thread, build to JSON

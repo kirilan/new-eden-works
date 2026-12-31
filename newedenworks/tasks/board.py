@@ -509,4 +509,5 @@ def document(conn: sqlite3.Connection, now: datetime, *, streams: Iterable[str],
             "jobs_error": ledger_db.get_meta(conn, "tasks.jobs_error") or None,
             "reviewed_at": ledger_db.get_meta(conn, "tasks.reviewed_at"),
             "stock_as_of": ledger_db.get_meta(conn, "tasks.stock_as_of") or None,
-            "review_error": ledger_db.get_meta(conn, "tasks.review_error") or None, "tasks": tasks}
+            "review_error": ledger_db.get_meta(conn, "tasks.review_error") or None,
+            "stacks": json.loads(ledger_db.get_meta(conn, "tasks.stacks") or "[]"), "tasks": tasks}

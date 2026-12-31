@@ -52,6 +52,12 @@ class World:
         return next(((int(source), row) for source, row in self.invention["blueprints"].items()
                      if any(int(p[0]) == blueprint_type for p in row["p"])), None)
 
+    def input_types(self) -> set[int]:
+        """Every item some job uses: materials, datacores and decryptors."""
+        return ({t for recipe in self.recipes.values() for t in recipe.materials}
+                | {int(t) for row in self.invention["blueprints"].values() for t in row["m"]}
+                | {int(t) for t in self.invention["decryptors"]})
+
     # -- places -------------------------------------------------------------------------------------
 
     def place_name(self, location_id: int) -> str:
