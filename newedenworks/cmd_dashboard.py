@@ -9,16 +9,21 @@ re-read. A panel that fails keeps its last good part and says why. The page poll
 redraws; config.json's `dashboard.pages` chooses the panels per page.
 `build` writes one document as JSON and exits - the same data, for a script or a cron job.
 
-The server is read-only: it answers GET for the page and the document, and POST /api/refresh only
-asks the refresh thread to run early (at most once per `MIN_MANUAL_REFRESH_SECONDS`). Nothing it serves
-needs a login, so bind it to a network you trust.
+The server answers GET for the page, the document and the to-do board, and POST /api/refresh only
+asks the refresh thread to run early (at most once per `MIN_MANUAL_REFRESH_SECONDS`). The one thing it
+can change is the to-do board (POST /api/tasks), and only with `--edit-tasks` (config.json's
+`dashboard.edit_tasks`). Nothing it serves needs a login, so bind it to a network you trust;
+the handler's `_refusal` keeps other web sites from editing through a visitor's browser.
 """
 
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import os
+import socket
+import sqlite3
 import sys
 import threading
 import time
@@ -26,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from urllib.parse import urlsplit
 
 from . import __version__, esi as esi_mod, panels, paths, sso, storage
 from .plugin import API_VERSION, Command, ConfigSpec, Job, Plugin
@@ -37,12 +43,18 @@ DEFAULT_REFRESH_MINUTES = 60
 # re-read on that cadence: an hourly rebuild alone showed reprices up to 80 minutes late.
 DEFAULT_ORDERS_REFRESH_MINUTES = 20
 MIN_MANUAL_REFRESH_SECONDS = 300
+# An edit of the to-do board is a few fields; anything bigger is not from the page.
+MAX_EDIT_BYTES = 64 * 1024
+# The page sends this header with every edit. Another site's script cannot, without a CORS preflight
+# this server never answers.
+EDIT_HEADER = "X-Neworks-Edit"
 
 
 # config.json's `dashboard` section as `dashboard serve` options: what the service's dashboard job runs.
 SERVE_SETTINGS = {"host": "--host", "port": "--port", "refresh_minutes": "--refresh",
                   "orders_refresh_minutes": "--orders-refresh", "since": "--since", "orders_char": "--orders-char"}
-SERVE_FLAGS = {"no_sync": "--no-sync", "no_live": "--no-live", "verbose": "--verbose"}
+SERVE_FLAGS = {"no_sync": "--no-sync", "no_live": "--no-live", "verbose": "--verbose",
+               "edit_tasks": "--edit-tasks"}
 
 
 def serve_argv(settings: dict | None) -> list[str]:
@@ -255,6 +267,29 @@ class _State:
         return True
 
 
+def _local_host(host: str | None) -> bool:
+    """Whether a Host header names this machine the way a local network does.
+
+    A public DNS name that resolves to a private address (DNS rebinding) would make a hostile page
+    same-origin with this server; such a name has a dot and none of the local suffixes."""
+    try:
+        name = (urlsplit(f"//{host or ''}").hostname or "").rstrip(".").lower()
+    except ValueError:
+        return False
+    if not name:
+        return False
+    with contextlib.suppress(ValueError):
+        ipaddress.ip_address(name)
+        return True
+    return ("." not in name or name.endswith((".local", ".lan", ".home.arpa", ".internal"))
+            or name in (socket.gethostname().lower(), socket.getfqdn().lower()))
+
+
+def _tasks_hook(name: str):
+    from . import registry as registry_mod
+    return registry_mod.current().hook(f"tasks.{name}")
+
+
 def _handler(state: _State, page: bytes):
     class Handler(BaseHTTPRequestHandler):
         server_version = "new-eden-works-dashboard"
@@ -272,6 +307,45 @@ def _handler(state: _State, page: bytes):
         def _json(self, code: int, obj) -> None:
             self._send(code, json.dumps(obj).encode("utf-8"), "application/json")
 
+        def _refusal(self) -> tuple[int, str] | None:
+            """Why this request may not edit the to-do board, or None."""
+            if not getattr(state.args, "edit_tasks", False):
+                return HTTPStatus.FORBIDDEN, "editing is off (dashboard.edit_tasks in config.json, or --edit-tasks)"
+            host, origin = self.headers.get("Host"), self.headers.get("Origin")
+            if not _local_host(host) or origin not in (None, f"http://{host}", f"https://{host}"):
+                return HTTPStatus.FORBIDDEN, "edits are accepted only from this dashboard's own page"
+            if self.headers.get(EDIT_HEADER) is None or \
+                    (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+                return HTTPStatus.FORBIDDEN, f"an edit is JSON with the {EDIT_HEADER} header"
+            return None
+
+        def _board(self, doc: dict) -> None:
+            self._json(HTTPStatus.OK, {**doc, "editable": bool(getattr(state.args, "edit_tasks", False))})
+
+        def _edit_tasks(self) -> None:
+            edit = _tasks_hook("edit")
+            if edit is None:
+                self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+                return
+            refusal = self._refusal()
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if refusal is None and not 0 < length <= MAX_EDIT_BYTES:
+                refusal = HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "the edit is empty or too long"
+            if refusal is not None:
+                self.close_connection = True            # the body stays unread
+                self._json(refusal[0], {"error": refusal[1]})
+                return
+            try:
+                self._board(edit(json.loads(self.rfile.read(length))))
+            except (RuntimeError, ValueError, OverflowError) as err:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(err)})
+            except (OSError, sqlite3.Error) as err:
+                _log(f"edit failed: {type(err).__name__}: {err}")
+                self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"not saved: {err}"})
+
         def do_GET(self):   # noqa: N802 - the http.server API
             route = self.path.split("?", 1)[0]
             if route in ("/", "/index.html"):
@@ -285,6 +359,15 @@ def _handler(state: _State, page: bytes):
                     self._send(HTTPStatus.OK, body, "application/json")
             elif route == "/api/status":
                 self._json(HTTPStatus.OK, state.status())
+            elif route == "/api/tasks":
+                board = _tasks_hook("board")
+                if board is None:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+                    return
+                try:
+                    self._board(board())
+                except (RuntimeError, OSError, sqlite3.Error) as err:
+                    self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(err)})
             elif route.startswith("/pages/"):
                 slug = route[len("/pages/"):]
                 file_path = _static_pages().get(slug) if slug and "/" not in slug else None
@@ -304,7 +387,11 @@ def _handler(state: _State, page: bytes):
         do_HEAD = do_GET    # noqa: N815
 
         def do_POST(self):  # noqa: N802
-            if self.path.split("?", 1)[0] != "/api/refresh":
+            route = self.path.split("?", 1)[0]
+            if route == "/api/tasks":
+                self._edit_tasks()
+                return
+            if route != "/api/refresh":
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
                 return
             started = state.request_refresh()
@@ -386,6 +473,9 @@ def _dashboard(p_dash):
                                "that long; 0 = only with the full rebuild)")
     p_dserve.add_argument("--no-sync", action="store_true",
                           help="never run a ledger sync; report what is stored (another timer syncs)")
+    p_dserve.add_argument("--edit-tasks", action="store_true",
+                          help="let the page change the to-do board (there is no login: anyone who can open the "
+                               "page can then edit it; everything else stays read-only)")
     p_dserve.add_argument("--verbose", action="store_true", help="log every HTTP request")
     p_dbuild = dash_sub.add_parser("build", help="write the dashboard document as JSON once and exit")
     p_dbuild.add_argument("--out", metavar="PATH", help="file to write (default: stdout)")

@@ -35,8 +35,8 @@ LIVE_TIMEOUT_SECONDS = 600
 PAGE = "page"
 GENERIC_KINDS = ("kpi", "table", "list", "timeseries")
 # The built-in panels in the order of the page they were cut from; the default layout.
-DEFAULT_ORDER = ("ledger.profit", "ledger.planetary", "planetary.colonies", "ledger.stockpile",
-                 "industry.slots", "trade.orders", "ledger.notes")
+DEFAULT_ORDER = ("tasks.board", "ledger.profit", "ledger.planetary", "planetary.colonies",
+                 "ledger.stockpile", "industry.slots", "trade.orders", "ledger.notes")
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 

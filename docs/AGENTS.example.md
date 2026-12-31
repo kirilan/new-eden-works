@@ -32,6 +32,8 @@ against CLI JSON or the ledger.
   eligibility, fees and assumed market share before expanding production.
 - `production facility impact` explains historical bonus adjustments. Recording a historical facility
   profile requires dated evidence; preview before using `--apply`.
+- `tasks import FILE --replace` puts an agreed plan on the dashboard's to-do board; `tasks --json` shows what is
+  still open and what was installed ([format](dashboard.md#the-to-do-board)).
 - `job-board --site NAME` for planning jobs; `build-cost --brief` for buy-or-build; `restock` for the
   shopping list and cargo fit.
 

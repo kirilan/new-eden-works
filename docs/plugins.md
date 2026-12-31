@@ -23,7 +23,7 @@ found through its entry point. Some core results use another plugin's hook when 
 (`build-cost --sell-at` and `production scan` for the seller's tax and fees, `restock` for its price
 check); without it they say what is missing. `legacy` still registers the core's own commands (login, logout, chars, events,
 inventory, operation, system, types, doctor, update-data), the built-in `dashboard` plugin has
-`dashboard` and its service job, and `core` adds `plugins`, `watch`,
+`dashboard` and its service job, `tasks` has the to-do board and its tables, and `core` adds `plugins`, `watch`,
 `alerts`, `mcp`, `agent`, `service` and `run` itself. In `--help` the commands
 are listed plugin by plugin. To load only some plugins, list them in config.json as
 `"plugins": {"enabled": ["legacy"]}` (`core` always loads); without that key every installed plugin loads,

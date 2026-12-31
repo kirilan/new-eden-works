@@ -93,8 +93,24 @@ documents: [{owner: str, corporation_id: int|null, cache: dict|null,
 since: str, time_zone: str, site: str|null, hints: [str], warnings: [str]
 documents: [{owner: str, corporation_id: int|null, cache: {last_modified: str, expires: str},
   jobs: [{installer: str, installer_id: int, activity, product: str, product_id, runs, count: int,
-          facility_id: int, facility: str, blueprint_ids: [int], start, end, status: str}]}]
+          facility_id: int, facility: str, blueprint_ids: [int],
+          members: [{job_id: int, status, start, end: str|null}], start, end, status: str}]}]
 ```
+
+### `tasks --json`
+
+```
+generated: str, timezone: str, finish_windows: str|null, slots: [str], streams: [str], activities: [str],
+jobs_as_of: str|null, jobs_error: str|null, result: {added?, dropped?, counted?, closed?, ...}
+tasks: [{id: int, stream, kind: "step"|"job", title, who, place, activity: str, runs, jobs: int|null,
+         hours_per_run: float|null, details, waiting: str, due: str|null, position: float, batch: str,
+         status: "open"|"done"|"dropped", closed_by: ""|"hand"|"jobs"|"replaced", created_at, counts_from,
+         updated_at, closed_at: str|null, installed: int,
+         installed_jobs: [{installer: str, runs: int, start, end: str|null}]}]
+```
+
+Open tasks come first, by planned time; tasks closed in the last 3 days follow. `slots` are the next
+starts of the operation's finish windows. [The to-do board](dashboard.md#the-to-do-board) explains the rest.
 
 ### `industry status --json`
 
@@ -280,7 +296,7 @@ own, such as a market plugin's). Hints and notes go to stderr in CSV mode, so st
 
 `ledger.sqlite3` in the data directory. Read it with `ledger sql` (read-only) and `ledger schema`.
 Every table and column, as `ledger_db.py` creates them. Each table belongs to one plugin's schema
-(`plugins` lists them): `meta` to the core, then ledger, industry, planetary and trade. The core's
+(`plugins` lists them): `meta` to the core, then ledger, industry, planetary, tasks and trade. The core's
 `plugin_schema` records each owner's schema version; `PRAGMA user_version` stays 6, the last single
 version, so it no longer moves. `market_history`, `book_snapshots` and `watchlist` belong to the private
 trade plugin: a ledger created without it has none of them.
@@ -308,6 +324,8 @@ trade plugin: a ledger created without it has none of them.
 | `production_rounds` | `id`, `site`, `title`, `created_at`, `closed_at`, `document` |
 | `pool_handoffs` | `id`, `round_id`, `facility_id`, `holder_id`, `at`, `hangar`, `note` |
 | `facility_history` | `id`, `facility_id`, `effective_at`, `recorded_at`, `reason`, `profile` |
+| `tasks` | `id`, `stream`, `kind`, `title`, `who`, `place`, `activity`, `runs`, `jobs`, `hours_per_run`, `details`, `waiting`, `due`, `position`, `batch`, `status`, `closed_by`, `created_at`, `counts_from`, `updated_at`, `closed_at` |
+| `task_jobs` | `job_id`, `task_id`, `installer`, `runs`, `start`, `end` |
 | `plugin_schema` | `plugin`, `version` |
 
 Traps met in earlier sessions:

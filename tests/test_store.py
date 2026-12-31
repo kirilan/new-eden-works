@@ -21,8 +21,8 @@ if TRADE:
     from newedenworks_trade import SCHEMA as TRADE_SCHEMA
     CURRENT.append(TRADE_SCHEMA)
 LEDGER = next(s for s in CURRENT if s.name == "ledger")
-# Version 1 of every installed owner: exactly eve-skills schema 6 (imported as ALL by trade_tests).
-ALL = [Schema(s.name, (s.migrations[0],), s.tables) for s in CURRENT]
+# Version 1 of every installed schema-6 owner: exactly eve-skills schema 6 (imported as ALL by trade_tests).
+ALL = [Schema(s.name, (s.migrations[0],), s.tables) for s in CURRENT if s.name in store.LEGACY_OWNERS]
 INSTALLED = {s.name for s in CURRENT}
 TRADE_OBJECTS = ("market_history", "book_snapshots", "watchlist")
 

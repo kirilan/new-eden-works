@@ -441,6 +441,9 @@ def _since_groups(rows: list[dict], facility_names: dict[int, str]) -> list[dict
             "runs": first["run_count"], "count": len(members), "facility_id": first["facility_id"],
             "facility": facility_names.get(first["facility_id"]) or first["installed_in"],
             "blueprint_ids": sorted({row["blueprint_id"] for row in members if row["blueprint_id"] is not None}),
+            "members": [{"job_id": row["job_id"], "status": row["status"], "start": _utc_iso(row["start"]),
+                         "end": _utc_iso(row["end"]) if row["end"] is not None else None}
+                        for row in sorted(members, key=lambda row: (row["start"], row["job_id"] or 0))],
             "start": _utc_iso(min(starts)) if starts else None,
             "end": _utc_iso(max(ends)) if ends else None,
             "status": status,
