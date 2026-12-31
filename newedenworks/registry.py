@@ -31,8 +31,8 @@ ENTRY_POINT_GROUP = "newedenworks.plugins"
 
 # Built-in plugins as "module:function", loaded in this order before any entry point plugin.
 BUILTIN = ("newedenworks.legacy:plugin", "newedenworks.characters:plugin", "newedenworks.planetary:plugin",
-           "newedenworks.industry:plugin", "newedenworks.ledger:plugin", "newedenworks.cmd_dashboard:plugin",
-           "newedenworks.cmd_plugins:plugin")
+           "newedenworks.industry:plugin", "newedenworks.ledger:plugin", "newedenworks.tasks:plugin",
+           "newedenworks.cmd_dashboard:plugin", "newedenworks.cmd_plugins:plugin")
 
 # The core's own plugin. Its commands go after every other plugin's in `--help`.
 CORE = "core"

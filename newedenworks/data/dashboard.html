@@ -130,6 +130,36 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 .muted { color: var(--text-muted); }
 .nowrap { white-space: nowrap; }
 .error { border-left: 3px solid var(--critical); padding: 6px 10px; margin: 6px 0; color: var(--text-primary); background: var(--wash); border-radius: 4px; font-size: 13px; }
+.board-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 12px; }
+.overdue-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-left: 3px solid var(--serious); background: var(--wash); border-radius: 4px; padding: 8px 10px; margin: 0 0 12px; font-size: 13px; }
+.overdue-bar strong { margin-right: 4px; }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.btn.primary { border-color: var(--series-1); background: var(--series-1-wash); font-weight: 600; }
+.task-group { margin: 0 0 16px; }
+.task-group > h3 { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 14px; font-weight: 600; margin: 0 0 4px; padding: 0 0 4px; border-bottom: 1px solid var(--axis); }
+.task-group > h3 span { font-weight: 400; font-size: 12px; color: var(--text-muted); }
+.task { border-bottom: 1px solid var(--grid); }
+.task:last-child { border-bottom: 0; }
+.task-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 4px 8px; align-items: start; padding: 7px 0; }
+.task-row input[type="checkbox"] { width: 20px; height: 20px; margin: 2px 6px; cursor: pointer; accent-color: var(--series-1); }
+.task-main { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.task-main[disabled] { cursor: default; }
+.task-title { font-weight: 600; }
+.task-meta { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--text-secondary); margin-top: 1px; }
+.task-meta .pill { white-space: normal; border-radius: 10px; }
+.task-waits .task-title { color: var(--text-secondary); }
+.task-due { font-size: 12px; color: var(--text-secondary); white-space: nowrap; text-align: right; padding-top: 2px; }
+.task-due.late { color: var(--down-text); font-weight: 600; }
+.task-closed .task-title { font-weight: 400; color: var(--text-secondary); text-decoration: line-through; }
+.task-notes { white-space: pre-wrap; font-size: 13px; color: var(--text-secondary); margin: 0 0 8px; overflow-wrap: anywhere; }
+.task-edit { padding: 4px 0 14px 40px; }
+.task-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.task-fields label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-secondary); min-width: 0; }
+.task-fields .wide { grid-column: 1 / -1; }
+.task-fields input, .task-fields select, .task-fields textarea { border: 1px solid var(--border); background: var(--page); color: var(--text-primary); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 14px; width: 100%; min-width: 0; }
+.task-end { font-size: 13px; margin: 8px 0; color: var(--text-secondary); }
+.task-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+@media (max-width: 600px) { .task-edit { padding-left: 0; } .task-fields input, .task-fields select, .task-fields textarea { font-size: 16px; } }
 .loading main { opacity: 0.55; transition: opacity 0.2s; }
 .empty { color: var(--text-muted); padding: 24px 0; text-align: center; }
 footer { max-width: 1280px; margin: 0 auto; padding: 0 20px 32px; color: var(--text-muted); font-size: 12px; }
@@ -153,6 +183,27 @@ footer ul { margin: 4px 0; padding-left: 18px; }
 </header>
 <main>
   <div id="warnings"></div>
+
+  <div class="panel" data-panel="tasks.board">
+  <section class="card">
+    <h2>To-do</h2>
+    <p class="sub" id="tasks-sub"></p>
+    <div id="tasks-error" role="status"></div>
+    <div class="board-bar">
+      <div class="seg" id="tasks-group" role="group" aria-label="Group tasks by">
+        <button type="button" data-group="stream">Stream</button>
+        <button type="button" data-group="who">Character</button>
+        <button type="button" data-group="due">Time</button>
+      </div>
+      <button class="btn" id="tasks-add" type="button">Add a task</button>
+      <button class="btn" id="tasks-check" type="button">Check installed jobs</button>
+    </div>
+    <div id="tasks-new"></div>
+    <div id="tasks-overdue"></div>
+    <div id="tasks-list"></div>
+    <details id="tasks-closed-box"><summary id="tasks-closed-summary">Closed recently</summary><div id="tasks-closed"></div></details>
+  </section>
+  </div>
 
   <div class="panel" data-panel="ledger.profit">
   <section class="card">
@@ -345,7 +396,7 @@ footer ul { margin: 4px 0; padding-left: 18px; }
 const SVGNS = "http://www.w3.org/2000/svg";
 const state = { doc: null, range: "30d", grain: "days", page: 0 };
 // The built-in panels, for a document from before panels (no layout): every one of them is shown.
-const BUILT_IN = ["ledger.profit", "ledger.planetary", "planetary.colonies", "ledger.stockpile", "industry.slots", "trade.orders", "ledger.notes"];
+const BUILT_IN = ["tasks.board", "ledger.profit", "ledger.planetary", "planetary.colonies", "ledger.stockpile", "industry.slots", "trade.orders", "ledger.notes"];
 const POLL_MS = 5 * 60 * 1000;
 
 // ---------- formatting ----------
@@ -674,7 +725,7 @@ function arrangePanels(d) {
   nav.hidden = pages.length < 2;
   nav.replaceChildren();
   pages.forEach((p, i) => {
-    const b = el("button", { type: "button", "aria-pressed": String(i === state.page), text: p.title || `Page ${i + 1}` });
+    const b = el("button", { type: "button", "aria-pressed": String(i === state.page), text: (p.title || `Page ${i + 1}`) + openTaskCount(p) });
     b.addEventListener("click", () => {
       state.page = i;
       try { localStorage.setItem("page", String(i)); } catch (e) { /* not remembered */ }
@@ -739,7 +790,7 @@ function renderGeneric(node, kind, data) {
 
 function render() {
   const d = state.doc;
-  if (!d) return;
+  if (!d || typingInBoard()) return;      // a redraw would take the field being typed in away
   const active = arrangePanels(d);
   const has = id => active.has(id);
   const rng = d.ranges ? d.ranges[state.range] : null;
@@ -824,6 +875,7 @@ function render() {
 
   }
 
+  if (has("tasks.board")) renderTasks();
   if (has("ledger.planetary") && rng) renderPlanetary(d, rng, series);
   if (has("planetary.colonies")) renderColonies(d, has("ledger.planetary") && rng ? rng : null);
   if (has("ledger.stockpile")) renderStock(d.stockpile || { goods: [], materials: [], error: "this server predates stock tracking" });
@@ -1200,6 +1252,281 @@ document.getElementById("notes-search").addEventListener("input", e => {
   if (state.doc && state.doc.ledger_overview) renderLedgerNotes(state.doc.ledger_overview);
 });
 
+// ---------- to-do board ----------
+const board = { doc: null, group: "stream", open: null, draft: null, edits: 0, error: "" };
+const ACTIVE_CHECK_MS = 5 * 60 * 1000;      // as long as ESI caches a character's jobs
+let lastJobCheck = 0;
+
+function openTasks() { return ((board.doc && board.doc.tasks) || []).filter(t => t.status === "open"); }
+function openTaskCount(page) {
+  const n = (page.panels || []).includes("tasks.board") ? openTasks().length : 0;
+  return n ? ` (${n})` : "";
+}
+function typingInBoard() {
+  const a = document.activeElement;
+  return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== "checkbox" && !!a.closest(".task-edit");
+}
+function overdue(t) { return t.status === "open" && t.due && new Date(t.due) < Date.now(); }
+function windowsText() { return (board.doc.finish_windows || "").replaceAll(",", ", "); }
+function inWindow(moment) {
+  // the operation's daily finish windows, read in its own time zone
+  const spec = board.doc.finish_windows;
+  if (!spec) return null;
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat("en-GB", { timeZone: board.doc.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(moment);
+  } catch (e) { return null; }              // a fixed-offset zone this browser does not know
+  const get = k => Number(parts.find(p => p.type === k).value), minute = get("hour") * 60 + get("minute");
+  const at = text => { const [h, m] = text.split(":").map(Number); return h * 60 + (m || 0); };
+  return spec.split(",").some(w => { const [lo, hi] = w.split("-").map(at); return lo <= minute && minute < hi; });
+}
+function endText(hoursPerRun, runs) {
+  if (!hoursPerRun || !runs) return "";
+  const end = new Date(Date.now() + hoursPerRun * runs * 3600000), fits = inWindow(end);
+  return `started now, ends ${whenShort(end)}` + (fits === null ? "" : fits ? " ✓ in a finish window" : " (outside the finish windows)");
+}
+function taskWhat(t) {
+  if (t.kind === "step") return t.title;
+  return `${t.jobs} × ${t.title}` + (t.activity === "manufacturing" ? "" : ` · ${t.activity}`);
+}
+
+async function postTasks(payload) {
+  const res = await fetch("api/tasks", { method: "POST", body: JSON.stringify(payload),
+    headers: { "Content-Type": "application/json", "X-Neworks-Edit": "1" } });
+  const answer = await res.json();
+  if (!res.ok) throw new Error(answer.error || "HTTP " + res.status);
+  return answer;
+}
+// Edits run one after the other, so quick clicks neither get lost nor show an older board last.
+let lastEdit = Promise.resolve();
+function editTasks(payload) {
+  lastEdit = lastEdit.then(async () => {
+    board.edits++;
+    try { board.doc = await postTasks(payload); board.error = ""; return true; }
+    catch (e) { board.error = "Not saved: " + e.message; return false; }
+  });
+  return lastEdit;
+}
+async function editAndRender(payload) { const ok = await editTasks(payload); render(); return ok; }
+async function loadTasks() {
+  try {
+    const edits = board.edits, res = await fetch("api/tasks", { cache: "no-store" });
+    if (!res.ok) return;
+    const doc = await res.json();
+    if (edits === board.edits) board.doc = doc;          // else an edit answered with a newer one
+  } catch (e) { /* the board from the document stays */ }
+}
+async function checkJobs() {
+  const btn = document.getElementById("tasks-check");
+  btn.disabled = true; btn.textContent = "Checking…";
+  lastJobCheck = Date.now();
+  // ESI takes a while: edits made meanwhile are not held up, and the board is read again afterwards
+  try { await postTasks({ action: "check" }); } catch (e) { board.error = "Jobs not checked: " + e.message; }
+  await loadTasks();
+  btn.disabled = false; btn.textContent = "Check installed jobs";
+  render();
+}
+function checkJobsIfDue() {
+  // while the board is being looked at, installed jobs tick themselves off without a click
+  const node = document.querySelector('.panel[data-panel="tasks.board"]');
+  if (!board.doc || !board.doc.editable || document.hidden || node.hidden || typingInBoard()) return;
+  if (Date.now() - lastJobCheck >= ACTIVE_CHECK_MS && openTasks().some(t => t.kind === "job")) checkJobs();
+}
+
+function dueLabel(iso) {
+  const day = d => d.toDateString(), d = new Date(iso), now = new Date();
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (day(d) === day(now)) return "today " + time;
+  const next = new Date(now); next.setDate(now.getDate() + 1);
+  return day(d) === day(next) ? "tomorrow " + time : when(iso);
+}
+function localInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function openEditor(task) {
+  board.open = task ? task.id : "new";
+  board.draft = task ? { ...task } : { kind: "step", stream: (board.doc.streams || [])[0] || "", title: "", who: "", place: "",
+    activity: "manufacturing", jobs: 1, runs: null, hours_per_run: null, details: "", waiting: "", due: null };
+  board.error = "";
+  document.activeElement && document.activeElement.blur();
+  render();
+}
+function closeEditor() { board.open = null; board.draft = null; document.activeElement && document.activeElement.blur(); render(); }
+
+function taskEditor(task) {
+  const f = board.draft, box = el("div", { class: "task-edit" }), grid = el("div", { class: "task-fields" });
+  const end = el("p", { class: "task-end" });
+  const showEnd = () => { end.textContent = f.kind === "job" ? endText(f.hours_per_run, f.runs) : ""; end.hidden = !end.textContent; };
+  const field = (label, input, wide) => { grid.append(el("label", { class: wide ? "wide" : "" }, label, input)); return input; };
+  const text = (name, label, wide, list) => {
+    const i = field(label, el("input", { type: "text", ...(list ? { list } : {}) }), wide);
+    i.value = f[name] || ""; i.addEventListener("input", () => { f[name] = i.value; });
+  };
+  const number = (name, label, step) => {
+    const i = field(label, el("input", { type: "number", min: step === "any" ? "0" : "1", step }));
+    i.value = f[name] ?? ""; i.addEventListener("input", () => { f[name] = i.value === "" ? null : Number(i.value); showEnd(); });
+  };
+  const choice = (name, label, options) => {
+    const i = field(label, el("select"));
+    for (const o of options) i.append(el("option", { value: o, text: o }));
+    i.value = f[name];
+    i.addEventListener("change", () => { f[name] = i.value; if (name === "kind") { i.blur(); render(); } });
+  };
+  if (task && task.details) box.append(el("p", { class: "task-notes", text: task.details }));
+  if (!task) choice("kind", "Kind", ["step", "job"]);
+  text("title", f.kind === "job" ? "Product (exact name)" : "What", true);
+  if (f.kind === "job") {
+    number("jobs", "Jobs", "1"); number("runs", "Runs per job", "1");
+    choice("activity", "Activity", board.doc.activities || ["manufacturing"]);
+    number("hours_per_run", "Hours per run", "any");
+  }
+  text("who", "Character", false, "tasks-who"); text("place", "Where"); text("stream", "Stream", false, "tasks-streams");
+  const due = field("Planned time", el("input", { type: "datetime-local" }));
+  due.value = localInput(f.due);
+  due.addEventListener("input", () => { f.due = due.value ? new Date(due.value).toISOString() : null; });
+  text("waiting", "Waits for (empty: can be done now)", true);
+  const notes = field("Details", el("textarea", { rows: "2" }), true);
+  notes.value = f.details || ""; notes.addEventListener("input", () => { f.details = notes.value; });
+  const names = (id, values) => { const dl = el("datalist", { id }); for (const v of new Set(values.filter(Boolean))) dl.append(el("option", { value: v })); return dl; };
+  box.append(grid, names("tasks-who", ((board.doc.tasks) || []).map(t => t.who)), names("tasks-streams", board.doc.streams || []), end);
+  showEnd();
+
+  const actions = el("div", { class: "task-actions" });
+  const button = (label, run, cls) => { const b = el("button", { type: "button", class: "btn small " + (cls || ""), text: label }); b.addEventListener("click", run); actions.append(b); };
+  const values = () => {
+    const names = ["stream", "title", "kind", "who", "place", "details", "waiting", "due", ...(f.kind === "job" ? ["activity", "jobs", "runs", "hours_per_run"] : [])];
+    return Object.fromEntries(names.map(n => [n, f[n] === undefined ? null : f[n]]));
+  };
+  button("Save", async () => {
+    const ok = await editTasks(task ? { action: "update", id: task.id, task: values() } : { action: "add", task: values() });
+    if (ok) closeEditor(); else render();
+  }, "primary");
+  button("Cancel", closeEditor);
+  if (task) {
+    for (const [label, step] of [["Move up", -1], ["Move down", 1]]) {
+      const other = neighbour(task, step);
+      if (other) button(label, () => editAndRender({ action: "swap", id: task.id, with: other.id }));
+    }
+    button("Drop", async () => { if (await editTasks({ action: "drop", ids: [task.id] })) closeEditor(); else render(); });
+  }
+  box.append(actions);
+  return box;
+}
+// The task before or after this one in its group; only tasks planned for the same time have an order of their own.
+function neighbour(task, step) {
+  const same = openTasks().filter(t => groupKey(t) === groupKey(task) && t.due === task.due);
+  return same[same.findIndex(t => t.id === task.id) + step];
+}
+
+function taskRow(t) {
+  const editable = board.doc.editable, closed = t.status !== "open", isOpen = board.open === t.id;
+  const box = el("div", { class: "task" + (closed ? " task-closed" : "") + (t.waiting && !closed ? " task-waits" : "") });
+  const tick = el("input", { type: "checkbox", "aria-label": (closed ? "Reopen: " : "Done: ") + taskWhat(t) });
+  tick.checked = closed; tick.disabled = !editable;
+  tick.addEventListener("change", () => editAndRender({ action: closed ? "reopen" : "done", ids: [t.id] }));
+  const meta = el("span", { class: "task-meta" }), add = (text, cls) => { if (text) meta.append(el("span", { class: cls || "", text })); };
+  if (board.group !== "who") add(t.who);
+  if (board.group !== "stream") add(t.stream);
+  if (t.kind === "job" && t.runs) add(`${num(t.runs)} run${t.runs === 1 ? "" : "s"} each`);
+  add(t.place);
+  if (t.kind === "job") {
+    if (t.installed) add(`${t.installed} of ${t.jobs} installed`, t.installed >= t.jobs ? "up" : "");
+    const ends = t.installed_jobs.map(j => j.end).filter(Boolean).sort();
+    if (ends.length) add(`${new Date(ends[ends.length - 1]) < Date.now() ? "ended" : "ends"} ${whenShort(ends[ends.length - 1])}`);
+    const other = [...new Set(t.installed_jobs.filter(j => t.runs && j.runs !== t.runs).map(j => j.runs))];
+    if (other.length) add(`installed with ${other.join(", ")} runs`);
+    const others = [...new Set(t.installed_jobs.map(j => j.installer).filter(n => t.who && n.toLowerCase() !== t.who.toLowerCase()))];
+    if (others.length) add(`installed by ${others.join(", ")}`);
+    if (!closed && t.installed < t.jobs) add(endText(t.hours_per_run, t.runs));
+  }
+  if (t.waiting && !closed) meta.append(pill("warning", "◷", `waits for ${t.waiting}`));
+  if (closed) add(t.status === "dropped" ? (t.closed_by === "replaced" ? "replaced by a newer plan" : "dropped") : t.closed_by === "jobs" ? "jobs installed" : "ticked off");
+  if (t.details && !isOpen) add(t.details.length > 90 ? t.details.slice(0, 90) + "…" : t.details, "muted");
+  const main = el("button", { type: "button", class: "task-main", "aria-expanded": String(isOpen) }, el("span", { class: "task-title", text: taskWhat(t) }), meta);
+  main.disabled = !editable || closed;
+  main.addEventListener("click", () => isOpen ? closeEditor() : openEditor(t));
+  const stamp = closed ? t.closed_at : t.due;
+  const due = el("span", { class: "task-due" + (overdue(t) ? " late" : ""), title: stamp ? when(stamp) : "",
+    text: !stamp ? "" : overdue(t) ? "planned " + dueLabel(stamp) : dueLabel(stamp) });
+  box.append(el("div", { class: "task-row" }, tick, main, due));
+  if (isOpen && !closed) box.append(taskEditor(t));
+  return box;
+}
+
+function groupKey(t) {
+  if (board.group === "who") return t.who || "Anyone";
+  if (board.group === "due") return !t.due ? "No time" : overdue(t) ? "Overdue" : dueLabel(t.due);
+  return t.stream;
+}
+function groupNote(name, tasks) {
+  const parts = [`${tasks.length} open`], waits = tasks.filter(t => t.waiting).length;
+  if (waits) parts.push(`${waits} waiting`);
+  const slots = board.group === "who" && state.doc.jobs && (state.doc.jobs.characters || []).find(c => (c.name || "").toLowerCase() === name.toLowerCase());
+  const known = [];
+  for (const kind of slots ? ["manufacturing", "science", "reaction"] : []) {
+    const s = slots[kind];
+    if (s && (s.ready || s.free)) known.push(`${kind}: ${[s.ready ? s.ready + " to deliver" : "", s.free ? s.free + " free" : ""].filter(Boolean).join(", ")}`);
+  }
+  // the slots come with the page's own data, which is older than the board's job check
+  if (known.length) parts.push(...known, `slots as of ${whenShort(state.doc.jobs.as_of || state.doc.generated)}`);
+  return parts.join(" · ");
+}
+
+function renderTasks() {
+  const d = board.doc || (state.doc && state.doc.tasks);
+  const err = clear("tasks-error"), list = clear("tasks-list"), late = clear("tasks-overdue"), fresh = clear("tasks-new"), done = clear("tasks-closed");
+  if (!d) { list.append(el("div", { class: "empty", text: "No board on this server." })); return; }
+  board.doc = d;
+  const open = openTasks(), closed = d.tasks.filter(t => t.status !== "open"), lateOnes = open.filter(overdue);
+  document.getElementById("tasks-sub").textContent = `${open.length} open` + (d.jobs_as_of ? ` · installed jobs as of ${whenShort(d.jobs_as_of)}` : "") +
+    (d.finish_windows ? ` · finish windows ${windowsText()} (${d.timezone})` : "") + (d.editable ? "" : " · read-only");
+  if (board.error) err.append(el("div", { class: "error", text: board.error }));
+  if (d.jobs_error) err.append(el("div", { class: "error", text: "Installed jobs may be incomplete: " + d.jobs_error }));
+  document.getElementById("tasks-add").hidden = document.getElementById("tasks-check").hidden = !d.editable;
+  for (const b of document.querySelectorAll("#tasks-group button")) b.setAttribute("aria-pressed", String(b.dataset.group === board.group));
+  if (board.open === "new") fresh.append(taskEditor(null));
+  if (lateOnes.length && d.editable) {
+    const bar = el("div", { class: "overdue-bar" }, el("strong", { text: `${lateOnes.length} past ${lateOnes.length === 1 ? "its" : "their"} planned time.` }), "Move to");
+    for (const slot of d.slots.filter(s => new Date(s) > Date.now()).slice(0, 3)) {
+      const b = el("button", { type: "button", class: "btn small", text: dueLabel(slot) });
+      b.addEventListener("click", () => editAndRender({ action: "move", ids: lateOnes.map(t => t.id), due: slot }));
+      bar.append(b);
+    }
+    const none = el("button", { type: "button", class: "btn small", text: "no time" });
+    none.addEventListener("click", () => editAndRender({ action: "move", ids: lateOnes.map(t => t.id), due: null }));
+    bar.append(none);
+    late.append(bar);
+  }
+  const groups = new Map();
+  if (board.group === "stream") for (const s of d.streams) groups.set(s.toLowerCase(), [s, []]);
+  for (const t of open) {
+    const name = groupKey(t), key = name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, [name, []]);
+    groups.get(key)[1].push(t);
+  }
+  for (const [name, tasks] of groups.values()) {
+    if (!tasks.length) continue;
+    const box = el("section", { class: "task-group" }, el("h3", {}, name, el("span", { text: groupNote(name, tasks) })));
+    for (const t of tasks) box.append(taskRow(t));
+    list.append(box);
+  }
+  if (!open.length) list.append(el("div", { class: "empty", text: "Nothing to do." }));
+  document.getElementById("tasks-closed-box").hidden = !closed.length;
+  document.getElementById("tasks-closed-summary").textContent = `Closed recently (${closed.length})`;
+  for (const t of closed) done.append(taskRow(t));
+}
+
+for (const b of document.querySelectorAll("#tasks-group button")) b.addEventListener("click", () => {
+  board.group = b.dataset.group;
+  try { localStorage.setItem("tasks-group", board.group); } catch (e) { /* not remembered */ }
+  render();
+});
+document.getElementById("tasks-add").addEventListener("click", () => openEditor(null));
+document.getElementById("tasks-check").addEventListener("click", checkJobs);
+
 // ---------- data ----------
 async function load() {
   document.body.classList.add("loading");
@@ -1212,6 +1539,7 @@ async function load() {
     }
     if (!res.ok) throw new Error("HTTP " + res.status);
     state.doc = await res.json();
+    await loadTasks();
     if (state.doc.ranges && !state.doc.ranges[state.range]) state.range = "30d";
     render();
   } catch (e) {
@@ -1248,8 +1576,12 @@ document.getElementById("refresh").addEventListener("click", refreshNow);
 let resizeTimer;
 addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
-load();
+if (["stream", "who", "due"].includes(localStorage.getItem("tasks-group"))) board.group = localStorage.getItem("tasks-group");
+load().then(checkJobsIfDue);
 setInterval(load, POLL_MS);
+// the board alone is cheap: other devices' edits, overdue marks and "ends" times stay current
+setInterval(async () => { if (!document.hidden) { await loadTasks(); render(); checkJobsIfDue(); } }, 60 * 1000);
+document.addEventListener("visibilitychange", async () => { if (!document.hidden) { await loadTasks(); render(); checkJobsIfDue(); } });
 </script>
 </body>
 </html>

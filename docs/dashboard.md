@@ -43,10 +43,55 @@ two places: the ledger reconstructs finished goods on hand day by day from jobs 
 cutover; and every refresh stores the measured stock per type in the ledger (`stock_snapshots`, schema v4),
 so hangars and materials have a measured history from the first refresh on.
 
+## The to-do board
+
+The **To-do** panel (`tasks.board`) lists planned work per stream (rigs, modules, ships, planetary, ...),
+and the same board is on the command line as `neworks tasks`. A plan stays there until it is done:
+
+- A **job** task names a product, an activity, a number of jobs and the runs of each. Every job installed
+  after the task was written counts for it (from `jobs --since`, read with the quick panels, by *Check
+  installed jobs*, and every 5 minutes while the board is open), and the task closes itself once all are in.
+  Fewer runs than planned, or another character with the planned runs, counts too and is said on the task.
+  Hours per run (`jobs --times`) show when the job would end if it started *now*, and whether that falls in
+  one of the operation's finish windows, so a late start does not leave an old schedule on the page.
+- A **step** is anything else (deliver, haul, buy) and is ticked by hand.
+- *Waits for* marks a task that cannot be done yet, with the reason.
+
+Tasks past their planned time stay, marked, and one click moves them all to the next finish window. The
+list groups by stream, by character (with each one's free slots and jobs to deliver, as of the page's last
+refresh) or by time. Click a task to change it, reorder it or drop it. Reopening a closed job task forgets
+the jobs counted for it.
+
+```bash
+neworks tasks                                              # open tasks per stream
+neworks tasks add "Widget II" --stream Modules --who "Alice Builder" --jobs 6 --runs 10 --due 20:00
+neworks tasks import plan.json --replace                   # a new plan; open tasks of the old one are dropped
+neworks tasks edit 12 --runs 8
+neworks tasks move 12 13 --to 08:00
+neworks tasks check                                        # count installed jobs now
+```
+
+```json
+{"batch": "Evening round", "stream": "Modules", "due": "2030-01-31T20:00",
+ "tasks": [{"title": "Deliver every finished job"},
+           {"title": "Widget II", "who": "Alice Builder", "jobs": 6, "runs": 10, "hours_per_run": 1.2},
+           {"title": "Widget II", "stream": "Ships", "activity": "invention", "runs": 8, "waiting": "datacores"}]}
+```
+
+The keys next to `tasks` are defaults for every task. `--replace` drops the open tasks of earlier plans in
+the streams the new plan has tasks for; tasks added by hand and partly installed ones stay. Give the streams
+and their order as `"tasks": {"streams": ["Rigs", "Ships"]}` in config.json (`"site"` there names the
+operation-file site whose jobs count, default the default site).
+
+The page can change the board only when `"edit_tasks": true` is in the `dashboard` section (or with
+`--edit-tasks`). There is no login, so then anyone who can open the page can edit the board, and nothing
+else: no orders, jobs or notes. Edits are accepted only from the dashboard's own page, opened by an IP
+address, a plain machine name or a `.local`, `.lan`, `.internal` or `.home.arpa` name.
+
 **Panels and pages.** Each part of the page is a **panel** offered by a plugin: `ledger.profit` (net
 profit, the charts, products and markets), `ledger.planetary` (the planetary industry panel, and the
-charges and holdings under the colonies), `planetary.colonies`, `ledger.stockpile` and `industry.slots`,
-plus whatever other plugins offer. A panel from a plugin that is not loaded is not on the page, and
+charges and holdings under the colonies), `planetary.colonies`, `ledger.stockpile`, `industry.slots`
+and `tasks.board`, plus whatever other plugins offer. A panel from a plugin that is not loaded is not on the page, and
 `plugins` lists each plugin's panels. Each panel is read on its own: one
 that fails keeps its last good data with a note saying why, and the other panels still refresh. The
 default is every panel on one page in the order above; config.json's `dashboard.pages` chooses the
@@ -63,8 +108,8 @@ A panel named there that no loaded plugin offers is skipped with a note at the t
 own panel can be of kind `kpi`, `table`, `list` or `timeseries`, which the page draws from its data alone.
 
 It listens on every interface (`--host 0.0.0.0`) so other machines on the local network can open it. There
-is no login: anyone who can reach the port sees the figures and character names, and can ask for an early
-refresh. Keep it behind your router or bind it to `127.0.0.1`. The last document is cached in the cache
+is no login: anyone who can reach the port sees the figures and character names, can ask for an early
+refresh, and with `edit_tasks` on can change the to-do board. Keep it behind your router or bind it to `127.0.0.1`. The last document is cached in the cache
 root (`dashboard.json`), so a restarted server shows data at once.
 
 **Running it continuously.** The service's `dashboard` job runs `dashboard serve` and restarts it 30 s

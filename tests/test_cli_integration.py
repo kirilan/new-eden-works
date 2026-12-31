@@ -241,7 +241,10 @@ class JobsCommandTests(CommandTestCase):
                           "manufacturing"], [row["activity"] for row in jobs])
         invention = jobs[1]
         self.assertEqual({"installer", "installer_id", "activity", "product", "product_id", "runs", "count",
-                          "facility_id", "facility", "blueprint_ids", "start", "end", "status"}, set(invention))
+                          "facility_id", "facility", "blueprint_ids", "members", "start", "end", "status"}, set(invention))
+        self.assertEqual([("delivered", invention["start"], invention["end"])],
+                         [(m["status"], m["start"], m["end"]) for m in invention["members"]])
+        self.assertIsInstance(invention["members"][0]["job_id"], int)
         self.assertEqual(("delivered", 10, 1, [1055717845488], 60015129),
                          (invention["status"], invention["runs"], invention["count"], invention["blueprint_ids"],
                           invention["facility_id"]))

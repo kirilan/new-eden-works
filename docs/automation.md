@@ -215,8 +215,8 @@ the job:
 ```
 
 The `dashboard` keys are `dashboard serve`'s options: `host`, `port`, `refresh_minutes`,
-`orders_refresh_minutes`, `since`, `orders_char`, and `no_sync`, `no_live` and `verbose` as true or false,
-plus `pages` (see `dashboard`).
+`orders_refresh_minutes`, `since`, `orders_char`, and `no_sync`, `no_live`, `edit_tasks` and `verbose` as true or
+false, plus `pages` (see `dashboard`).
 `service.jobs` turns any job on or off the same way (`"alerts": false`); `doctor` reports a name no plugin
 declares. The unit is `contrib/systemd/new-eden-works.service`, or `service unit` prints one filled in:
 

@@ -85,7 +85,8 @@ consent](docs/login.md#which-commands-need-which-consent).
 | [Buy orders](docs/production.md#standing-buy-orders-at-the-local-market) | `bids` | Standing buy orders missing, outbid or too small at the site's local market |
 | [Planetary industry](docs/planetary.md) | `pi`, `colonies` | Recipe trees, colony fits and planet yields; your live colonies and extractor timers |
 | [Ledger](docs/ledger.md) | `ledger` | What the operation cost, earned and holds: profit and loss, products, invention, stock value, notes, to-dos and read-only SQL |
-| [Dashboard](docs/dashboard.md) | `dashboard` | Profit, planetary industry, stockpile and industry slots on a local web page |
+| [Dashboard](docs/dashboard.md) | `dashboard` | Profit, planetary industry, stockpile, industry slots and the to-do board on a local web page |
+| [To-do board](docs/dashboard.md#the-to-do-board) | `tasks` | Planned work per stream, edited on the dashboard; installed jobs tick themselves off |
 | [Inventory](docs/inventory.md) | `inventory` | Assets named, placed and valued |
 | [Items and systems](docs/game-data.md) | `types`, `system`, `update-data` | Type ids and packaged volume; system security, planets and jumps; the game data download |
 | [Operation file](docs/operation.md) | `operation` | Sites, facilities, structure markets, freight, planning windows and the playbook |

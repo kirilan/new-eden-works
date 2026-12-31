@@ -211,8 +211,8 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(data["refused"][0]["name"], "future")
         legacy, characters = data["plugins"][0], data["plugins"][1]
         self.assertIn("inventory", legacy["commands"])
-        self.assertEqual(sum(len(p["commands"]) for p in data["plugins"] if p["name"] != "core"), 31,
-                         "the 34 commands of eve-skills, less trade's five, plus job-board and bids")
+        self.assertEqual(sum(len(p["commands"]) for p in data["plugins"] if p["name"] != "core"), 32,
+                         "the 34 commands of eve-skills, less trade's five, plus job-board, bids and tasks")
 
     def test_plugins_text_names_each_plugin_and_its_commands(self):
         code, out, err = run_main(["plugins"], registry.load(registry.builtin_candidates()))
@@ -243,14 +243,14 @@ if __name__ == "__main__":
 class CoreServiceTests(unittest.TestCase):
     """Step 3: plugin-declared scopes, schemas, config sections, enabled plugins and doctor checks."""
 
-    def test_legacy_declares_every_scope_feature_and_the_four_schemas(self):
+    def test_the_builtins_declare_every_scope_feature_and_their_schemas(self):
         loaded = registry.load(registry.builtin_candidates(), enabled=None)
         from newedenworks import sso
         self.assertEqual(loaded.scopes(), {**sso.OPTIONAL_SCOPES, **loaded.scopes()})
         self.assertEqual(set(loaded.plugin("characters").scopes), {"attributes", "standings", "location", "clones"})
         with mock.patch.object(registry, "current", return_value=loaded):
             self.assertEqual(list(sso.feature_scopes()), list(sso.OPTIONAL_SCOPES), "the table's order, whoever declares")
-        self.assertEqual(sorted(s.name for s in loaded.schemas()), ["industry", "ledger", "planetary"])
+        self.assertEqual(sorted(s.name for s in loaded.schemas()), ["industry", "ledger", "planetary", "tasks"])
         self.assertEqual(loaded.plugin("ledger").requires, ("industry",))
 
     def test_scope_schema_table_and_name_clashes_are_refused(self):
