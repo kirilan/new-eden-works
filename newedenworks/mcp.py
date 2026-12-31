@@ -185,8 +185,6 @@ def check_arguments(tool: Tool, arguments: Any) -> str | None:
 
 
 def self_command() -> list[str]:
-    if getattr(sys, "frozen", False):
-        return [sys.executable]
     return [sys.executable, "-m", "newedenworks"]
 
 

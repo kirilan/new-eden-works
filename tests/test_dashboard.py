@@ -185,21 +185,12 @@ class PlanetaryPanelTests(unittest.TestCase):
 
 
 class LiveCommandTests(unittest.TestCase):
-    """The live sections re-run this tool; the frozen Windows build has no interpreter to pass -m to."""
-
-    def run_live(self, frozen):
+    def test_the_live_sections_run_this_tool_again(self):
         done = mock.Mock(returncode=0, stdout='{"ok": true}', stderr="")
         with mock.patch.object(panels.sys, "executable", "/x/runner"), \
-                mock.patch.object(panels.sys, "frozen", frozen, create=True), \
                 mock.patch.object(panels.subprocess, "run", return_value=done) as run:
             self.assertEqual(({"ok": True}, None), panels.live_report("orders", "--check"))
-        return run.call_args.args[0]
-
-    def test_an_installed_package_runs_the_module(self):
-        self.assertEqual(["/x/runner", "-m", "newedenworks", "orders", "--check", "--json"], self.run_live(False))
-
-    def test_a_frozen_executable_runs_itself(self):
-        self.assertEqual(["/x/runner", "orders", "--check", "--json"], self.run_live(True))
+        self.assertEqual(["/x/runner", "-m", "newedenworks", "orders", "--check", "--json"], run.call_args.args[0])
 
 
 def demo_plugin(*panel_list, name="demo"):

@@ -3,9 +3,6 @@
 Python 3.11 or newer, standard library only — no runtime dependencies and nothing to compile. Linux
 and Windows are both supported; [Platform support](#platform-support) says exactly what differs.
 
-On Linux, install it as the Python package it is (below). On Windows you can do the same, or skip
-Python entirely with the [standalone executable](#windows-standalone-executable).
-
 ## With uv
 
 [uv](https://docs.astral.sh/uv/) is the shortest path, and it needs no pre-existing virtualenv.
@@ -82,40 +79,6 @@ python -m venv .venv
 .\.venv\Scripts\neworks.exe --version
 ```
 
-## Windows standalone executable
-
-Each release carries `new-eden-works-<version>-windows-x64.zip` on the
-[releases page](https://github.com/kirilan/new-eden-works/releases), next to a `.sha256` file with its checksum.
-Inside are `neworks.exe`, `LICENSE` and a short `README.txt`. The executable is the same code as the
-package, frozen with [PyInstaller](https://pyinstaller.org) together with its own Python and the bundled
-SDE snapshot, so nothing else needs installing: every command, flag and output format in this documentation
-applies unchanged.
-
-```powershell
-# after extracting the zip to %LOCALAPPDATA%\Programs\new-eden-works
-$dir = "$env:LOCALAPPDATA\Programs\new-eden-works"
-[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$dir", "User")
-# open a new terminal, then:
-neworks --version
-```
-
-What to expect:
-
-- **It is a console program.** Run it from PowerShell or Windows Terminal; double-clicking it in
-  Explorer only shows a note saying so and waits for Enter.
-- **Your data does not live next to it.** Logins, config, caches and `update-data` downloads go to
-  `%LOCALAPPDATA%\new-eden-works`, exactly as with the Python package — so upgrading is replacing the
-  `.exe`, and switching between the executable and a pip install keeps every login.
-- **SmartScreen may warn on first run.** The executable is not code-signed, so Windows can show
-  "Windows protected your PC"; *More info → Run anyway*. Compare the zip against its `.sha256` if you
-  want to be sure it is the file the release workflow built.
-- **Each start unpacks itself** to a temporary folder first, so a command takes a little longer to
-  begin than under a Python install — more while an antivirus scans the unpacked files. Irrelevant for
-  `--watch` and `dashboard serve`; if you script hundreds of calls, the Python package is the better fit.
-
-There is no Linux build of this kind on purpose: there the package installs with tools every
-distribution already has.
-
 ## No install at all
 
 The package is plain stdlib Python, so from the checkout you can skip installation entirely and run
@@ -182,7 +145,5 @@ codes, with the timestamped header still separating the frames.
 **How much of this has been run.** Every Windows branch — the `msvcrt` backend, profile-folder path
 resolution, doctor's skips and its cmd-shaped hints, the virtual-terminal fallback — is covered by tests
 that *force* the platform (a fake `msvcrt`, an injected platform judgement), and the whole suite also
-runs on a real `windows-latest` runner in CI, where the [standalone executable](#windows-standalone-executable)
-is built and smoke-tested too. What no runner covers is a desktop: double-clicking the `.exe`,
-SmartScreen, roaming profiles, an antivirus holding files open. See
-[Development](development.md) for how it is tested.
+runs on a real `windows-latest` runner in CI. What no runner covers is a desktop: roaming profiles, an
+antivirus holding files open. See [Development](development.md) for how it is tested.

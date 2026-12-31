@@ -7,7 +7,7 @@ can switch on or off. An MCP server and a set of agent skills let AI agents (Cla
 and others) use the same tools.
 
 - **Standard library only.** Python 3.11+ on Linux and Windows, no runtime dependencies, nothing to
-  compile. Windows users can also take a standalone `neworks.exe`.
+  compile.
 - **Read-only against ESI.** It never spends ISK, moves anything, trains skills or changes the game.
 - **Multi-character.** One login per character; every command walks all stored characters unless you
   pick one with `--char`.
@@ -33,9 +33,7 @@ pipx install git+https://github.com/kirilan/new-eden-works.git
 neworks --version
 ```
 
-On Windows without Python, download `new-eden-works-<version>-windows-x64.zip` from the
-[releases page](https://github.com/kirilan/new-eden-works/releases) and run `neworks.exe` from where you
-extracted it. [Installing](docs/install.md) covers the other ways, including working from a checkout.
+[Installing](docs/install.md) covers the other ways, including Windows and working from a checkout.
 
 **2. Download the game data** (~100 MB, once, and again after a game patch). Skill plans, build costs,
 planetary industry and restock lists read recipes and skills from it:
@@ -154,7 +152,7 @@ credentials; the ledger keeps wallet history that ESI forgets after 30 days, so 
 
 ## Documentation
 
-- [Installing](docs/install.md): uv, pip, the Windows executable, platform differences
+- [Installing](docs/install.md): uv, pip, platform differences
 - [EVE application and login](docs/login.md): scopes, manual login, consent, several characters
 - [Characters](docs/characters.md), [industry](docs/industry.md), [production](docs/production.md),
   [planetary industry](docs/planetary.md), [ledger](docs/ledger.md), [dashboard](docs/dashboard.md),
