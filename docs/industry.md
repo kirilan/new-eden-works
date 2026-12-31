@@ -171,7 +171,7 @@ neworks build-cost "Small EM Shield Reinforcer II" "Medium Core Defense Field Ex
 ```
 
 No login and no consent: the recipe comes from the local SDE snapshot — shipped in the package and
-refreshed by `update-data` (the bundled one is build 3538132, 4952 blueprints covering 4943 distinct
+refreshed by `update-data` (the bundled one is build 3857798, 5034 blueprints covering 5025 distinct
 products, including each activity's required skills) — and the prices come from public order books,
 so this runs on a machine that has never seen SSO. Nothing about the recipe is estimated: it is
 CCP's own material list for the blueprint that makes
@@ -251,7 +251,7 @@ picks the tax, and the surcharge is CCP policy (see [Limitations](limitations.md
 Substitution goes exactly one level deep, and that boundary is a request-budget decision, not an
 oversight: each component's own materials are priced from the books this run already opened, so the
 second level is free, while a third would need fresh books for every material of every component.
-Measured over all 4943 products in the snapshot, one product needs a median of 8 distinct types priced,
+Measured over all 4943 products of build 3538132, one product needs a median of 8 distinct types priced,
 p90 19, and 71 at the worst (Vanquisher) — multiplying that out is how a cost estimate stops being
 cheap enough to ask casually. The cold run above spent 30 requests: 26 order books, one
 `/industry/systems` for the cost index, one `/markets/prices`, and two name lookups. A second run inside
