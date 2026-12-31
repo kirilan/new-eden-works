@@ -87,6 +87,8 @@ class _Account:
         self.used: dict[int, datetime | None] = {}                        # blueprint -> free again (None: spent)
         self.stock: Counter = Counter()
         self.usable: Counter = Counter()
+        self.parked: dict[tuple, Counter] = defaultdict(Counter)          # (place, type) -> units by owner
+        self.told: set[int] = set()                                       # places whose parked stock was mentioned
         self.held: Counter = Counter()                                    # (owner, place, type), any character
         for asset in self.snap.assets:
             key, units = (asset["root"], int(asset["type_id"])), max(0, asset.get("quantity") or 0)
@@ -95,6 +97,8 @@ class _Account:
                 self.stock[key] += units
                 if asset.get("usable"):
                     self.usable[key] += units
+                else:
+                    self.parked[key][asset["owner"]] += units
         self.changed: dict[int, str] = {}         # place -> the last install or delivery there
         for j in self.snap.jobs:
             if j.get("status") not in LOST:
@@ -369,8 +373,16 @@ def _find_materials(plan: _Plan, need: Mapping[int, int]) -> None:
     for t, q in need.items():
         account.taken[(plan.place, t)] += q * covered
     if covered == plan.left:
-        if any(account.usable[(plan.place, t)] < min(q, account.stock[(plan.place, t)]) for t, q in need.items()):
-            found.notes.append("some inputs sit in Deliveries or in a container: move them to the item hangar first")
+        parked = Counter()
+        for t, q in need.items():
+            if account.usable[(plan.place, t)] < min(q, account.stock[(plan.place, t)]):
+                parked[account.parked[(plan.place, t)].most_common(1)[0][0]] += 1
+        if parked and plan.place not in account.told:       # one stack: the first task says it for all
+            account.told.add(plan.place)
+            holder = parked.most_common(1)[0][0]
+            name = account.snap.characters.get(int(holder.split(":")[1]), "the corporation")
+            found.notes.append(f"the inputs sit in the Deliveries of {name} or in a container there: move them to the "
+                               "item hangar first")
         return
     if not account.trusted("assets", plan.place):
         plan.unsure = True

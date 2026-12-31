@@ -57,9 +57,19 @@ class World:
     def place_name(self, location_id: int) -> str:
         return next(iter(self.places.get(location_id) or ()), f"location {location_id}")
 
+    @staticmethod
+    def _destination(text: str) -> str:
+        return re.split(r"\s+to\s+|\s*(?:->|→)\s*", text.strip())[-1].casefold().removeprefix("the ")
+
+    def spelled_out(self, text: str) -> bool:
+        """Whether a place is the whole name of a known location. Part of a name, such as a system's, can
+        also mean places that are not known yet."""
+        wanted = self._destination(text)
+        return any(n.casefold() == wanted for names in self.places.values() for n in names)
+
     def places_named(self, text: str) -> set[int]:
         """The locations a task's place can mean; for "A to B" that is B."""
-        wanted = re.split(r"\s+to\s+|\s*(?:->|→)\s*", text.strip())[-1].casefold().removeprefix("the ")
+        wanted = self._destination(text)
         if not wanted:
             return set()
         exact = {i for i, names in self.places.items() if any(n.casefold() == wanted for n in names)}
@@ -117,7 +127,7 @@ def gather(tasks: Iterable[Mapping[str, Any]], *, site_name: str | None, now: Ca
                   by_blueprint=recipes.recipes_by_blueprint(materials), invention=alphadata.blueprint_invention(),
                   places=places, pool_owners=_pool(site, snap, known), colonies=(pads or {}).get("colonies"),
                   characters=known)
-    if any(t["place"] and not world.places_named(t["place"]) for t in tasks):
+    if not all(world.spelled_out(t["place"]) for t in tasks if t["place"]):
         world.places = {**_structure_names(client, snap), **places}
     return world
 

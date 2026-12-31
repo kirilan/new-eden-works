@@ -220,7 +220,10 @@ class InputTests(Review):
 
     def test_inputs_in_a_container_have_to_be_moved(self):
         world = self.world(assets=[pile(ORE, 1000, usable=False), pile(WIDGET, 100)], blueprints=[copy_of(1)])
-        self.assertIn("move them to the item hangar", self.one(world).notes[0])
+        self.assertIn("in the Deliveries of Alice Builder or in a container there", self.one(world).notes[0])
+        world = self.world(assets=[pile(ORE, 1000, usable=False), pile(WIDGET, 100)], blueprints=[copy_of(1), copy_of(2)])
+        found = review.review([self.task(1), self.task(2, who="Bob Builder")], world)
+        self.assertEqual((1, []), (len(found[1].notes), found[2].notes))         # one stack is mentioned once
 
 
 class SlotTests(Review):
@@ -296,6 +299,7 @@ class WorldTests(Review):
         self.assertEqual({YARD}, world.places_named("big yard"))
         self.assertEqual({YARD, LAB, MARKET}, world.places_named("Jita"))
         self.assertEqual({LAB}, world.places_named("Jita to Quiet Lab"))
+        self.assertEqual([True, True, False, False], [world.spelled_out(t) for t in ("Jita - Big Yard", "Jita to the lab", "Jita", "Mars")])
         self.assertEqual((YARD, LAB, YARD, None), (world.job_place("", "reaction"), world.job_place("", "invention"),
                                                    world.job_place("Jita", "manufacturing"), world.job_place("Mars", "copying")))
         self.assertEqual(("Widget II Blueprint", "type 7"), (world.type_name(WIDGET2_BP), world.type_name(7)))
