@@ -122,7 +122,7 @@ tr:last-child td { border-bottom: 0; }
 .scroll { overflow-x: auto; }
 details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
 .pill { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; color: var(--text-primary); }
-.pill .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.pill .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .meter { position: relative; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; min-width: 80px; }
 .meter > span { position: absolute; top: 0; bottom: 0; }
 .slots td.meter-cell { width: 34%; }
@@ -134,6 +134,13 @@ details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px
 .overdue-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-left: 3px solid var(--serious); background: var(--wash); border-radius: 4px; padding: 8px 10px; margin: 0 0 12px; font-size: 13px; }
 .overdue-bar strong { margin-right: 4px; }
 .overdue-bar.advice { border-left-color: var(--series-1); }
+.stacks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.stacks-box { margin: 0 0 12px; }
+.stacks-box summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin: 0 0 6px; }
+.stack { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: var(--text-secondary); min-width: 0; overflow-wrap: anywhere; }
+.stack strong { display: block; font-size: 14px; color: var(--text-primary); }
+.stack .muted { display: block; }
+.stack .pill { white-space: normal; margin-top: 2px; }
 .task-advice { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 0 0 8px 40px; padding: 6px 10px; border-left: 3px solid var(--series-1); background: var(--wash); border-radius: 4px; font-size: 13px; }
 .task-advice > div { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .task-advice .muted { font-size: 12px; }
@@ -204,6 +211,7 @@ footer ul { margin: 4px 0; padding-left: 18px; }
       <button class="btn" id="tasks-review" type="button" title="Tick off what is finished and suggest runs, jobs and times for the rest">Re-plan</button>
     </div>
     <div id="tasks-new"></div>
+    <details id="tasks-stacks-box" class="stacks-box" hidden><summary>Who holds the stack</summary><div id="tasks-stacks" class="stacks"></div></details>
     <div id="tasks-overdue"></div>
     <div id="tasks-advice"></div>
     <div id="tasks-list"></div>
@@ -1440,6 +1448,24 @@ function neighbour(task, step) {
   return same[same.findIndex(t => t.id === task.id) + step];
 }
 
+// ---------- who holds the stack at each place ----------
+const WORK = { manufacturing: "Manufacturing", invention: "Invention", copying: "Copying", reaction: "Reactions",
+  "material efficiency research": "research", "time efficiency research": "research" };
+const counted = (n, word) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
+function stackCard(row) {
+  const work = [...new Set(row.activities.map(a => WORK[a] || a))].join(", "), [first, ...rest] = row.holders;
+  const box = el("div", { class: "stack" }, el("span", { text: work[0].toUpperCase() + work.slice(1) }));
+  box.append(el("strong", { text: first ? first.who : "Nobody seen" }), el("span", { class: "muted", text: row.place }));
+  if (first) box.append(el("span", { class: "muted", text: [first.inputs ? counted(first.inputs, "material") : "",
+    first.blueprints ? counted(first.blueprints, "blueprint") : ""].filter(Boolean).join(", ") + (first.read ? ` · read ${whenShort(first.read)}` : "") }));
+  if (first && first.parked) box.append(pill("warning", "!", "in Deliveries or a container: move to the item hangar"));
+  // an install after the list was read: the stack was in that character's hands by then
+  const last = row.installed;
+  if (last && (!first || (first.read || "") < last.at && first.who !== last.who)) box.append(pill("warning", "→", `${last.who} installed here later, ${whenShort(last.at)}`));
+  if (rest.length) box.append(el("span", { class: "muted", text: "also " + rest.map(h => h.who).join(", ") }));
+  return box;
+}
+
 const ENDS_WHEN = { "": "I tick it", delivered: "the finished jobs are delivered", stock: "the items are at its place",
   refilled: "no factory colony runs dry soon" };
 function changeText(t, name, value) {
@@ -1514,13 +1540,15 @@ function groupNote(name, tasks) {
     if (s && (s.ready || s.free)) known.push(`${kind}: ${[s.ready ? s.ready + " to deliver" : "", s.free ? s.free + " free" : ""].filter(Boolean).join(", ")}`);
   }
   // the slots come with the page's own data, which is older than the board's job check
+  const stacks = board.group === "who" ? ((board.doc && board.doc.stacks) || []).filter(s => s.holders[0] && s.holders[0].who.toLowerCase() === name.toLowerCase()) : [];
+  if (stacks.length) parts.push("holds the stack at " + stacks.map(s => s.place).join(" and "));
   if (known.length) parts.push(...known, `slots as of ${whenShort(state.doc.jobs.as_of || state.doc.generated)}`);
   return parts.join(" · ");
 }
 
 function renderTasks() {
   const d = board.doc || (state.doc && state.doc.tasks);
-  const err = clear("tasks-error"), list = clear("tasks-list"), late = clear("tasks-overdue"), fresh = clear("tasks-new"), done = clear("tasks-closed"), advice = clear("tasks-advice");
+  const err = clear("tasks-error"), list = clear("tasks-list"), late = clear("tasks-overdue"), fresh = clear("tasks-new"), done = clear("tasks-closed"), advice = clear("tasks-advice"), held = clear("tasks-stacks");
   if (!d) { list.append(el("div", { class: "empty", text: "No board on this server." })); return; }
   board.doc = d;
   const open = openTasks(), closed = d.tasks.filter(t => t.status !== "open"), lateOnes = open.filter(overdue);
@@ -1533,6 +1561,8 @@ function renderTasks() {
   document.getElementById("tasks-add").hidden = document.getElementById("tasks-review").hidden = !d.editable;
   for (const b of document.querySelectorAll("#tasks-group button")) b.setAttribute("aria-pressed", String(b.dataset.group === board.group));
   if (board.open === "new") fresh.append(taskEditor(null));
+  held.append(...(d.stacks || []).map(stackCard));
+  document.getElementById("tasks-stacks-box").hidden = !(d.stacks || []).length;
   if (lateOnes.length && d.editable) {
     const bar = el("div", { class: "overdue-bar" }, el("strong", { text: `${lateOnes.length} past ${lateOnes.length === 1 ? "its" : "their"} planned time.` }), "Move to");
     for (const slot of d.slots.filter(s => new Date(s) > Date.now()).slice(0, 3)) {
@@ -1577,6 +1607,11 @@ for (const b of document.querySelectorAll("#tasks-group button")) b.addEventList
 });
 document.getElementById("tasks-add").addEventListener("click", () => openEditor(null));
 document.getElementById("tasks-review").addEventListener("click", reviewTasks);
+const stacksBox = document.getElementById("tasks-stacks-box");
+stacksBox.open = (localStorage.getItem("tasks-stacks") || (innerWidth > 600 ? "open" : "closed")) === "open";
+stacksBox.querySelector("summary").addEventListener("click", () => {      // runs before the box opens or closes
+  try { localStorage.setItem("tasks-stacks", stacksBox.open ? "closed" : "open"); } catch (e) { /* not remembered */ }
+});
 
 // ---------- data ----------
 async function load() {

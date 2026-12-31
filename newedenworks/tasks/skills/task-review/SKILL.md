@@ -36,7 +36,9 @@ One read of the site's jobs, skills, blueprints and stock (the page's **Re-plan*
 - clears *waits for* when inputs it had seen missing are there;
 - stores a `suggestion` per task (`changes`, `reasons`) and `notes`. It never changes a plan by itself.
 
-Read `result` (what closed and cleared), then every open task's `suggestion`, `notes` and `waiting`.
+Read `result` (what closed and cleared), then every open task's `suggestion`, `notes` and `waiting`. `stacks`
+says who holds the materials and blueprints at each place: start the install order there, and have a stack that
+is `parked` (Deliveries or a container) moved to the item hangar first.
 
 What to know before trusting a number:
 

@@ -9,7 +9,7 @@ from unittest import mock
 from newedenworks import operation
 from newedenworks.industry import recipes
 from newedenworks.industry.production_data import Snapshot
-from newedenworks.tasks import board, cmd_tasks, review, world as world_mod
+from newedenworks.tasks import board, cmd_tasks, review, stacks, world as world_mod
 from tests.test_tasks import NOW, UTC, Store, at
 
 ALICE, BOB, CARL = 11, 12, 13
@@ -67,7 +67,7 @@ class Review(unittest.TestCase):
         snap = Snapshot(at(0), assets=list(assets), blueprints=list(blueprints), jobs=list(jobs),
                         skills={ALICE: {MASS: 2, LABS: 1}, BOB: {MASS: 2, LABS: 3}, CARL: {}},
                         characters={ALICE: "Alice Builder", BOB: "Bob Builder", CARL: "Carl Seller"},
-                        documents=[{"section": name, "available": True, "as_of": at(hours)} for name, hours in
+                        documents=[{"section": name, "owner": f"char:{ALICE}", "available": True, "as_of": at(hours)} for name, hours in
                                    (("jobs", 0), ("assets", assets_read), ("blueprints", blueprints_read), ("skills", 0))])
         return world_mod.World(
             now=NOW, tz=UTC, windows=list(windows), snap=snap, op=OPERATION, site=OPERATION.site(None), names=NAMES,
@@ -291,6 +291,61 @@ class StepTests(Review):
         self.assertEqual({"due": at(23)}, self.step(self.world(colonies=rows), **{**fields, "due": at(40)}).changes)
         self.assertIn("has run dry", self.step(self.world(colonies=[colony(-1)]), **fields).notes[0])
         self.assertIn("could not be read", self.step(self.world(), **fields).notes[0])
+
+
+class StackTests(Review):
+    """Who holds the stack at each place."""
+
+    def pile(self, type_id, units, flag="Hangar", **kw):
+        return {**pile(type_id, units, usable=flag == "Hangar", **kw), "location_flag": flag}
+
+    def stack(self, owner, share=1.0, flag="Hangar", place=YARD):
+        return [self.pile(t, int(units * share), flag, owner=owner, place=place) for t, units in ((ORE, 1000), (WIDGET, 50), (CORE, 80), (900, 10))]
+
+    def rows(self, tasks=(), reads=None, **kw):
+        world = self.world(**kw)
+        world.snap.documents = [{"section": "assets", "owner": f"char:{owner}", "available": True, "as_of": at(hours)}
+                                for owner, hours in (reads or {}).items()]
+        return {row["place"]: row for row in stacks.stacks(world, tasks)}
+
+    def test_each_place_names_its_work_its_holder_and_when_that_was_read(self):
+        rows = self.rows(assets=[*self.stack(ALICE), self.pile(ORE, 5, owner=BOB), self.pile(ORE, 9, "HiSlot0", owner=BOB),
+                                 *self.stack(CARL, place=LAB)],
+                         blueprints=[{**copy_of(1), "flag": "Hangar"}, {**copy_of(2, place=LAB, owner=BOB), "flag": "Hangar"}],
+                         reads={ALICE: -1, BOB: -0.5})
+        yard, lab = rows["Jita - Big Yard"], rows["Jita - Quiet Lab"]
+        self.assertEqual(["manufacturing", "reaction", "material efficiency research", "time efficiency research"], yard["activities"])
+        self.assertEqual([{"who": "Alice Builder", "inputs": 4, "blueprints": 1, "parked": False, "read": at(-1)}], yard["holders"])
+        self.assertEqual([("Bob Builder", 0, 1)], [(h["who"], h["inputs"], h["blueprints"]) for h in lab["holders"]])    # Carl is no builder
+
+    def test_a_task_adds_its_own_place(self):
+        rows = self.rows([self.task(place="Market Hall"), self.task(2, place="Nowhere")])
+        self.assertEqual((["manufacturing"], []), (rows["Jita IV - Market Hall"]["activities"], rows["Jita IV - Market Hall"]["holders"]))
+        self.assertEqual(3, len(rows))
+
+    def test_a_stack_in_deliveries_is_said(self):
+        rows = self.rows(assets=self.stack(ALICE, flag="Deliveries"), reads={ALICE: 0})
+        self.assertTrue(rows["Jita - Big Yard"]["holders"][0]["parked"])
+
+    def test_after_a_hand_over_the_later_read_counts(self):
+        both = [*self.stack(ALICE), *self.stack(BOB, 0.9)]
+        self.assertEqual(["Bob Builder"], [h["who"] for h in self.rows(assets=both, reads={ALICE: -1, BOB: 0})["Jita - Big Yard"]["holders"]])
+        self.assertEqual(["Alice Builder"], [h["who"] for h in self.rows(assets=both, reads={ALICE: 0, BOB: -1})["Jita - Big Yard"]["holders"]])
+        shared = [*self.stack(ALICE), *self.stack(BOB, 0.2)]                    # a different, smaller stock stays
+        self.assertEqual(2, len(self.rows(assets=shared, reads={ALICE: -1, BOB: 0})["Jita - Big Yard"]["holders"]))
+
+    def test_blueprints_in_use_are_not_in_the_stack_and_the_last_install_is_named(self):
+        rows = self.rows(blueprints=[{**copy_of(1), "flag": "Hangar"}], jobs=[installed(5, bp_id=1, who=BOB, start=-0.2)], reads={ALICE: -1})
+        self.assertEqual(([], {"who": "Bob Builder", "at": at(-0.2)}), (rows["Jita - Big Yard"]["holders"], rows["Jita - Big Yard"]["installed"]))
+
+    def test_the_command_says_it_in_words(self):
+        row = {"place": "Yard", "activities": ["manufacturing"], "holders": [
+            {"who": "Alice Builder", "inputs": 48, "blueprints": 1, "parked": True, "read": at(-1)}], "installed": {"who": "Bob Builder", "at": at(-0.5)}}
+        self.assertEqual("Yard (manufacturing): Alice Builder: 48 materials, 1 blueprint in Deliveries or a container (read Thu 08:00)"
+                         "; Bob Builder installed there Thu 08:30, later than that", cmd_tasks._stack_line(row, UTC).strip())
+        row["installed"]["at"] = at(-2)
+        self.assertNotIn("installed there", cmd_tasks._stack_line(row, UTC))
+        self.assertIn("nobody, by the last stock lists; Bob", cmd_tasks._stack_line({**row, "holders": []}, UTC))
 
 
 class WorldTests(Review):

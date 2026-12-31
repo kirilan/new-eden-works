@@ -61,7 +61,7 @@ def document(conn=None) -> dict:
         return {"generated": board.iso(_now()), "timezone": zone or "UTC", "finish_windows": windows,
                 "slots": board.slots(windows, localtime.zone(zone), _now()), "streams": list(streams),
                 "activities": list(board.ACTIVITIES), "jobs_as_of": None, "jobs_error": None, "reviewed_at": None,
-                "stock_as_of": None, "review_error": None, "tasks": []}
+                "stock_as_of": None, "review_error": None, "stacks": [], "tasks": []}
     with contextlib.closing(ledger_db.connect()) as opened:
         return document(opened)
 
@@ -120,7 +120,7 @@ def review() -> dict:
 
     The slow read holds no connection; the board is read again afterwards, so an edit made meanwhile
     is what gets reviewed."""
-    from . import review as review_mod, world as world_mod
+    from . import review as review_mod, stacks as stacks_mod, world as world_mod
     with contextlib.closing(ledger_db.connect()) as conn:
         tasks = board.rows(conn, _now())
     if not any(t["status"] == "open" for t in tasks):
@@ -131,7 +131,9 @@ def review() -> dict:
     snap, now = world.snap, _now()
     with contextlib.closing(ledger_db.connect()) as conn, conn:
         installed = board.match_jobs(conn, world_mod.job_rows(world), now)
-        result = board.store_review(conn, review_mod.review(board.rows(conn, now), world), now)
+        tasks = board.rows(conn, now)
+        result = board.store_review(conn, review_mod.review(tasks, world), now)
+        ledger_db.set_meta(conn, "tasks.stacks", json.dumps(stacks_mod.stacks(world, tasks)))
         ledger_db.set_meta(conn, "tasks.reviewed_at", board.iso(now))
         ledger_db.set_meta(conn, "tasks.stock_as_of", snap.as_of("assets") or "")
         ledger_db.set_meta(conn, "tasks.review_error", "")
@@ -267,6 +269,20 @@ def _change(task: dict, name: str, value: Any, tz) -> str:
     return f"{label} {show(task[name])} -> {show(value)}"
 
 
+def _stack_line(row: dict, tz) -> str:
+    """One place's holders in words."""
+    def clock(stamp):
+        return board.parse_iso(stamp).astimezone(tz).strftime("%a %H:%M") if stamp else "an unknown time"
+    def count(n, word):
+        return f"{n:,} {word}{'' if n == 1 else 's'}"
+    held = "; ".join(f"{h['who']}: {count(h['inputs'], 'material')}, {count(h['blueprints'], 'blueprint')}" + (" in Deliveries or a container" if h["parked"]
+                     else "") + f" (read {clock(h['read'])})" for h in row["holders"]) or "nobody, by the last stock lists"
+    last, first = row["installed"], row["holders"][0] if row["holders"] else None
+    after = (f"; {last['who']} installed there {clock(last['at'])}, later than that"
+             if last and (not first or (first["read"] or "") < last["at"] and first["who"] != last["who"]) else "")
+    return f"      {row['place']} ({', '.join(row['activities'])}): {held}{after}"
+
+
 def _advice(doc: dict, tz) -> str:
     """What the last review suggests and noticed."""
     offered, noticed = [], []
@@ -284,6 +300,9 @@ def _advice(doc: dict, tz) -> str:
         parts.append("Suggestions (tasks accept ID... or --all, tasks ignore ID...)\n" + "\n".join(offered))
     if noticed:
         parts.append("Notes\n" + "\n".join(noticed))
+    held = [_stack_line(row, tz) for row in doc["stacks"]]
+    if held:
+        parts.append("Who holds the stack\n" + "\n".join(held))
     if parts:
         parts.append(f"reviewed {doc['reviewed_at']}, stock from {doc['stock_as_of'] or 'unknown'}")
     return "\n\n".join(parts)

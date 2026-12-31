@@ -84,6 +84,13 @@ blueprints are cached for up to an hour, and characters' lists are read at diffe
 a delivery at a place, a shortage there is therefore not judged until stock is read again; the task says so.
 Materials at a structure the operation file does not list (no `location_id`) are counted without its bonuses.
 
+**Who holds the stack** shows, per place the site works at (and per place an open job names), which character
+has the materials and idle blueprints there, when that character's stock was read, and whether they sit in
+Deliveries or a container, where a job cannot use them. It comes from the same read as a re-plan. When the stack
+was just handed over it can show at two characters; the list read later counts. An install there by somebody
+else after the read is named, because that character had the stack by then. Grouped by character, the holder's
+heading says so too.
+
 ```bash
 neworks tasks                                              # open tasks per stream
 neworks tasks add "Widget II" --stream Modules --who "Alice Builder" --jobs 6 --runs 10 --due 20:00

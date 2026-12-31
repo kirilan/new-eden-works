@@ -102,6 +102,8 @@ documents: [{owner: str, corporation_id: int|null, cache: {last_modified: str, e
 ```
 generated: str, timezone: str, finish_windows: str|null, slots: [str], streams: [str], activities: [str],
 jobs_as_of: str|null, jobs_error: str|null, reviewed_at, stock_as_of, review_error: str|null,
+stacks: [{place: str, activities: [str], installed: {who, at: str}|null,
+          holders: [{who: str, inputs, blueprints: int, parked: bool, read: str|null}]}],
 result: {added?, dropped?, counted?, closed?, cleared?, suggested?, accepted?: [int], ...}
 tasks: [{id: int, stream, kind: "step"|"job", title, who, place, activity: str, runs, jobs: int|null,
          hours_per_run: float|null, details, waiting: str, due: str|null, position: float, batch: str,
