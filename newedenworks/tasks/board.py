@@ -6,13 +6,21 @@ many jobs and how many runs each. A job task counts the industry jobs that appea
 Planned times are only hints: a task whose time has passed stays open until it is done, dropped or
 moved to another time.
 
-Tables: `tasks`, and `task_jobs`, one row per industry job already counted for a task (a job counts
-once). Nothing here talks to ESI; `cmd_tasks.read_jobs` brings the jobs.
+A step may also say what ends it (`done_when`): the character's finished jobs are delivered, the items
+it `needs` are at its place, or the factory colonies are refilled. `review` checks those and works out
+new numbers for the open jobs; they are kept beside the task as a suggestion until they are accepted,
+ignored, or the task changes.
+
+Tables: `tasks`; `task_jobs`, one row per industry job already counted for a task (a job counts once);
+`task_reviews`, the last review's suggestion and notes per open task. Nothing here talks to ESI;
+`cmd_tasks` and `world` bring the facts.
 """
 
 from __future__ import annotations
 
+import json
 import math
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Iterable, Mapping
@@ -56,13 +64,38 @@ CREATE TABLE IF NOT EXISTS task_jobs (
     end       TEXT
 );
 """
-TABLES = ("tasks", "task_jobs")
+REVIEWS = """
+-- The last review of each open task. `blocked`: its inputs were seen missing, so when they arrive the
+-- text in tasks.waiting may go without asking. `ignored`: the changes turned down, not offered again.
+CREATE TABLE IF NOT EXISTS task_reviews (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+    changes TEXT NOT NULL DEFAULT '{}',
+    reasons TEXT NOT NULL DEFAULT '[]',
+    notes   TEXT NOT NULL DEFAULT '[]',
+    blocked INTEGER NOT NULL DEFAULT 0,
+    ignored TEXT NOT NULL DEFAULT '{}'
+);
+"""
+
+
+def tasks_v2(conn: sqlite3.Connection) -> None:
+    """What ends a step (`done_when`, `needs`: one "quantity name" a line) and the reviews."""
+    have = {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}
+    for column in ("done_when", "needs"):
+        if column not in have:                  # a step interrupted half way runs again
+            conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    conn.executescript(REVIEWS)
+
+
+TABLES = ("tasks", "task_jobs", "task_reviews")
 
 ACTIVITIES = ("manufacturing", "invention", "copying", "reaction", "material efficiency research",
               "time efficiency research")
 DEFAULT_STREAMS = ("Rigs", "Modules", "Ships", "Reactions", "Planetary", "Trade", "Hauling")
+# What ends a step besides a tick by hand.
+DONE_WHEN = ("delivered", "stock", "refilled")
 TEXT_LIMITS = {"stream": 40, "title": 200, "who": 80, "place": 120, "activity": 40, "details": 4000,
-               "waiting": 200, "batch": 120}
+               "waiting": 200, "batch": 120, "done_when": 20, "needs": 4000}
 FIELDS = (*TEXT_LIMITS, "kind", "runs", "jobs", "hours_per_run", "due")
 MAX_IMPORT = 500
 DONE_DAYS = 3                    # how long closed tasks stay on the board
@@ -101,6 +134,26 @@ def parse_when(spec: str, tz: tzinfo, now: datetime) -> str:
 
 # -- checking what comes in ------------------------------------------------------------------------
 
+_NUMBER = r"\d{1,3}(?:[,.' ]\d{3})+|\d+"
+_NEED = (re.compile(rf"^(?P<count>{_NUMBER})\s*(?:x\s+|\s)\s*(?P<item>\D.*|\d.*\D.*)$"),
+         re.compile(rf"^(?P<item>.*\D)\s+x?\s*(?P<count>{_NUMBER})$"))
+
+
+def parse_needs(text: str) -> list[tuple[str, int]]:
+    """[(item, quantity)] from lines such as "651,000 Pyerite" or a pasted "Pyerite<TAB>651000"."""
+    out = []
+    for line in text.splitlines():
+        line = " ".join(line.split())
+        if not line:
+            continue
+        match = _NEED[0].match(line) or _NEED[1].match(line)
+        count = int(re.sub(r"\D", "", match["count"])) if match else 0
+        if not count:
+            raise RuntimeError(f"needs is one item per line with its quantity, e.g. 1000 Tritanium; got '{line}'")
+        out.append((match["item"].strip(), count))
+    return out
+
+
 def _count(name: str, value: Any, most: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= most:
         raise RuntimeError(f"{name} must be a whole number from 1 to {most}")
@@ -127,6 +180,10 @@ def clean(raw: Mapping[str, Any], tz: tzinfo, now: datetime) -> dict[str, Any]:
                 raise RuntimeError(f"{name} cannot be empty")
             if name == "activity" and text and text not in ACTIVITIES:
                 raise RuntimeError(f"activity must be one of {', '.join(ACTIVITIES)}")
+            if name == "done_when" and text and text not in DONE_WHEN:
+                raise RuntimeError(f"done_when must be empty or one of {', '.join(DONE_WHEN)}")
+            if name == "needs":
+                text = "\n".join(f"{count} {item}" for item, count in parse_needs(text))
             out[name] = text
         elif name == "kind":
             if value not in ("step", "job"):
@@ -156,8 +213,11 @@ def _complete(task: dict[str, Any]) -> dict[str, Any]:
     if task["kind"] == "job":
         task["jobs"] = task.get("jobs") or 1
         task["activity"] = task.get("activity") or "manufacturing"
+        task.update(done_when="", needs="")          # its jobs end it, and its recipe says what it needs
     else:
         task.update(jobs=None, runs=None, hours_per_run=None, activity="")
+        if task.get("done_when") == "stock" and not task.get("needs"):
+            raise RuntimeError("a task that is done when its items are there needs the items (needs)")
     return task
 
 
@@ -179,6 +239,8 @@ def add(conn: sqlite3.Connection, raw: Mapping[str, Any], tz: tzinfo, now: datet
             raise RuntimeError(f"a task needs a {name}")
     # A count, runs or an activity can only mean a job.
     fields.setdefault("kind", "job" if any(fields.get(k) for k in ("jobs", "runs", "activity")) else "step")
+    if fields.get("needs"):
+        fields.setdefault("done_when", "stock")
     fields = _complete(fields)
     last = conn.execute("SELECT COALESCE(MAX(position), 0) FROM tasks").fetchone()[0]
     fields.update(position=last + 1, created_at=iso(now), counts_from=iso(now),
@@ -195,7 +257,13 @@ def update(conn: sqlite3.Connection, task_id: int, raw: Mapping[str, Any], tz: t
     whole = _complete({name: current[name] for name in FIELDS} | changed)
     conn.execute(f"UPDATE tasks SET {', '.join(f'{n} = ?' for n in FIELDS)}, updated_at = ? WHERE id = ?",
                  [*(whole[n] for n in FIELDS), iso(now), task_id])
+    _outdate(conn, task_id)
     _close_installed(conn, now)
+
+
+def _outdate(conn: sqlite3.Connection, task_id: int) -> None:
+    """The task changed, so what the last review said about it no longer applies."""
+    conn.execute("UPDATE task_reviews SET changes = '{}', reasons = '[]', notes = '[]' WHERE task_id = ?", (task_id,))
 
 
 def set_status(conn: sqlite3.Connection, ids: Iterable[int], status: str, now: datetime, *, by: str = "hand") -> None:
@@ -219,6 +287,7 @@ def move(conn: sqlite3.Connection, ids: Iterable[int], due: str | None, tz: tzin
     for task_id in ids:
         _row(conn, task_id)
         conn.execute("UPDATE tasks SET due = ?, updated_at = ? WHERE id = ?", (moment, iso(now), task_id))
+        _outdate(conn, task_id)
 
 
 def swap(conn: sqlite3.Connection, task_id: int, other_id: int, now: datetime) -> None:
@@ -333,6 +402,61 @@ def match_jobs(conn: sqlite3.Connection, jobs: Iterable[Mapping[str, Any]], now:
     return {"counted": counted, "closed": _close_installed(conn, now)}
 
 
+# -- the last review --------------------------------------------------------------------------------
+
+def store_review(conn: sqlite3.Connection, findings: Mapping[int, Any], now: datetime) -> dict:
+    """Keep a review: close the steps it found finished, clear the waits it saw end, and hold the rest as
+    suggestions. `findings` are `review.Finding`s by task id, made from this connection's open tasks."""
+    closed = [task_id for task_id, found in findings.items() if found.close]
+    set_status(conn, closed, "done", now, by="check")
+    cleared = []
+    conn.execute("DELETE FROM task_reviews WHERE task_id NOT IN (SELECT id FROM tasks WHERE status = 'open')")
+    for task_id, found in findings.items():
+        if found.close:
+            continue
+        row = conn.execute("SELECT ignored FROM task_reviews WHERE task_id = ?", (task_id,)).fetchone()
+        ignored = json.loads(row["ignored"]) if row else {}
+        if found.clear:
+            conn.execute("UPDATE tasks SET waiting = '', updated_at = ? WHERE id = ?", (iso(now), task_id))
+            cleared.append(task_id)
+        changes = {name: value for name, value in found.changes.items()
+                   if name not in ignored or ignored[name] != value}
+        conn.execute("INSERT INTO task_reviews (task_id, changes, reasons, notes, blocked, ignored) "
+                     "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (task_id) DO UPDATE SET changes = excluded.changes, "
+                     "reasons = excluded.reasons, notes = excluded.notes, blocked = excluded.blocked",
+                     (task_id, json.dumps(changes), json.dumps(found.reasons if changes else []),
+                      json.dumps(found.notes), int(found.blocked), json.dumps(ignored)))
+    return {"closed": closed, "cleared": cleared}
+
+
+def suggested(conn: sqlite3.Connection) -> dict[int, dict]:
+    """{task id: suggested changes} of the open tasks."""
+    return {row["task_id"]: json.loads(row["changes"]) for row in conn.execute(
+        "SELECT r.task_id, r.changes FROM task_reviews r JOIN tasks t ON t.id = r.task_id "
+        "WHERE t.status = 'open' AND r.changes != '{}' ORDER BY r.task_id")}
+
+
+def accept(conn: sqlite3.Connection, ids: Iterable[int], tz: tzinfo, now: datetime) -> list[int]:
+    """Take over the suggested changes of these tasks; the ones without a suggestion are left alone."""
+    offered, done = suggested(conn), []
+    for task_id in ids:
+        _row(conn, task_id)
+        if task_id in offered:
+            update(conn, task_id, offered[task_id], tz, now)
+            done.append(task_id)
+    return done
+
+
+def ignore(conn: sqlite3.Connection, ids: Iterable[int]) -> None:
+    """Turn suggestions down: the same changes are not offered again."""
+    offered = suggested(conn)
+    for task_id in ids:
+        _row(conn, task_id)
+        if task_id in offered:
+            conn.execute("UPDATE task_reviews SET ignored = ?, changes = '{}', reasons = '[]' WHERE task_id = ?",
+                         (json.dumps(offered[task_id]), task_id))
+
+
 # -- reading ---------------------------------------------------------------------------------------
 
 def slots(windows: str | None, tz: tzinfo, now: datetime, count: int = 4) -> list[str]:
@@ -355,6 +479,7 @@ def rows(conn: sqlite3.Connection, now: datetime, *, closed_days: float = DONE_D
     for row in conn.execute("SELECT * FROM task_jobs WHERE task_id IS NOT NULL ORDER BY start, job_id"):
         linked.setdefault(row["task_id"], []).append(
             {"installer": row["installer"], "runs": row["runs"], "start": row["start"], "end": row["end"]})
+    reviews = {row["task_id"]: row for row in conn.execute("SELECT * FROM task_reviews")}
     found = [dict(r) for r in conn.execute("SELECT * FROM tasks WHERE status = 'open' "
                                            "ORDER BY due IS NULL, due, position, id")]
     found += [dict(r) for r in conn.execute("SELECT * FROM tasks WHERE status != 'open' AND closed_at >= ? "
@@ -362,6 +487,11 @@ def rows(conn: sqlite3.Connection, now: datetime, *, closed_days: float = DONE_D
     for task in found:
         task["installed_jobs"] = linked.get(task["id"], [])
         task["installed"] = len(task["installed_jobs"])
+        last = reviews.get(task["id"]) if task["status"] == "open" else None
+        task["suggestion"] = ({"changes": json.loads(last["changes"]), "reasons": json.loads(last["reasons"])}
+                              if last and last["changes"] != "{}" else None)
+        task["notes"] = json.loads(last["notes"]) if last else []
+        task["blocked"] = bool(last and last["blocked"])
     return found
 
 
@@ -376,4 +506,7 @@ def document(conn: sqlite3.Connection, now: datetime, *, streams: Iterable[str],
     return {"generated": iso(now), "timezone": timezone_name or "UTC", "finish_windows": windows,
             "slots": slots(windows, tz, now), "streams": list(order.values()), "activities": list(ACTIVITIES),
             "jobs_as_of": ledger_db.get_meta(conn, "tasks.jobs_as_of"),
-            "jobs_error": ledger_db.get_meta(conn, "tasks.jobs_error") or None, "tasks": tasks}
+            "jobs_error": ledger_db.get_meta(conn, "tasks.jobs_error") or None,
+            "reviewed_at": ledger_db.get_meta(conn, "tasks.reviewed_at"),
+            "stock_as_of": ledger_db.get_meta(conn, "tasks.stock_as_of") or None,
+            "review_error": ledger_db.get_meta(conn, "tasks.review_error") or None, "tasks": tasks}

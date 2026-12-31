@@ -66,7 +66,8 @@ include = ["newedenworks*"]
 
 [tool.setuptools.package-data]
 # The SDE snapshot the CLI falls back to when $XDG_DATA_HOME has nothing newer.
-newedenworks = ["data/*.json", "data/*.html", "skills/*/*.md", "industry/skills/*/*.md"]
+newedenworks = ["data/*.json", "data/*.html", "skills/*/*.md", "industry/skills/*/*.md",
+                "planetary/skills/*/*.md", "tasks/skills/*/*.md"]
 
 [tool.setuptools.dynamic]
 # Single source of truth: `neworks --version` and the shipped metadata cannot drift.

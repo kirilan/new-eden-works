@@ -86,7 +86,7 @@ consent](docs/login.md#which-commands-need-which-consent).
 | [Planetary industry](docs/planetary.md) | `pi`, `colonies` | Recipe trees, colony fits and planet yields; your live colonies and extractor timers |
 | [Ledger](docs/ledger.md) | `ledger` | What the operation cost, earned and holds: profit and loss, products, invention, stock value, notes, to-dos and read-only SQL |
 | [Dashboard](docs/dashboard.md) | `dashboard` | Profit, planetary industry, stockpile, industry slots and the to-do board on a local web page |
-| [To-do board](docs/dashboard.md#the-to-do-board) | `tasks` | Planned work per stream, edited on the dashboard; installed jobs tick themselves off |
+| [To-do board](docs/dashboard.md#the-to-do-board) | `tasks` | Planned work per stream, edited on the dashboard; installed jobs tick themselves off, and a re-plan suggests runs, jobs and times that fit now |
 | [Inventory](docs/inventory.md) | `inventory` | Assets named, placed and valued |
 | [Items and systems](docs/game-data.md) | `types`, `system`, `update-data` | Type ids and packaged volume; system security, planets and jumps; the game data download |
 | [Operation file](docs/operation.md) | `operation` | Sites, facilities, structure markets, freight, planning windows and the playbook |
@@ -128,7 +128,8 @@ See [watch, alerts and the service](docs/automation.md).
 ## Agents
 
 New Eden Works runs no language model of its own. It gives an agent you already use an MCP server with
-every command as a tool, and skills for recurring requests (`industry-jobs`, `supply-run`, `ops-check`):
+every command as a tool, and skills for recurring requests (`industry-jobs`,
+`supply-run`, `pi-logistics`, `task-review`, `ops-check`):
 
 ```bash
 neworks agent install --target claude-code   # skills into ./.claude/skills, plus the .mcp.json entry

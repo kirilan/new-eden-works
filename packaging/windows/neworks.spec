@@ -40,7 +40,8 @@ a = Analysis(
     datas=[(str(ROOT / "newedenworks" / "data" / pattern), "newedenworks/data") for pattern in ("*.json", "*.html")]
     # The agent skills the built-in plugins ship (`agent install`, MCP prompts).
     + [(str(path), path.parent.relative_to(ROOT).as_posix())
-       for skills in ("skills", "industry/skills") for path in (ROOT / "newedenworks").glob(f"{skills}/*/*.md")],
+       for skills in ("skills", "industry/skills", "planetary/skills", "tasks/skills")
+       for path in (ROOT / "newedenworks").glob(f"{skills}/*/*.md")],
     # The registry imports the built-in plugins by name (`registry.BUILTIN`), which PyInstaller cannot
     # see: every module of the package is listed from the source tree (collect_submodules would import
     # the package in a subprocess that cannot see this checkout), so no plugin goes missing.

@@ -56,6 +56,8 @@ Tools that change state (`ledger_sync`, `ledger_note_add`, `production_round_sav
 |---|---|---|---|
 | `industry-jobs` | industry | "plan the next jobs", "what can I install now", "did I miss anything" | `job-board`: slots, ready jobs, idle blueprints by what they can do, measured times and window-sized runs, a pool check, inputs per facility |
 | `supply-run` | industry | "plan a supply run", "what do I need from the hub" | `restock` (needs vs stock, cargo fit, Multibuy) |
+| `pi-logistics` | planetary | "plan the PI refill", "check my colonies" | `colonies --pads`, `colonies --refill` |
+| `task-review` | tasks | "review my tasks", "I missed the session, what now" | `tasks review`: tick off, recalculate the open tasks, suggest numbers |
 | `ops-check` | core | "anything need attention?" | the above, plus `ledger` |
 
 A plugin ships its skills in its package (`Plugin.skills`), so installing a plugin adds its own.

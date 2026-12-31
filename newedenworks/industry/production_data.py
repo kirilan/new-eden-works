@@ -1,6 +1,7 @@
 """Live read adapter shared by production planning reports. Missing documents stay unknown."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 import statistics
@@ -63,13 +64,34 @@ def read_site(client, site, *, extra_characters=(), market_characters=(), with_o
     if not tokens:
         raise RuntimeError('no site characters readable; check operation show and logins')
 
+    # Every character's own documents side by side: one after another they take the sum of some thirty
+    # answers, and ESI is slow for a document it has to build again. `read` below picks them up.
+    ahead = {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for tok in tokens:
+            cid, scopes = int(tok['character_id']), tok.get('scopes') or []
+            paths = []
+            if cid in site_ids | extra_ids:
+                paths += [(f'/characters/{cid}/skills', 'esi-skills.read_skills.v1', False),
+                          (f'/characters/{cid}/industry/jobs?include_completed=true',
+                           'esi-industry.read_character_jobs.v1', False)]
+            if site.owner == 'personal':
+                paths.append((f'/characters/{cid}/assets', 'esi-assets.read_assets.v1', True))
+                if cid in site_ids | extra_ids:
+                    paths.append((f'/characters/{cid}/blueprints', 'esi-characters.read_blueprints.v1', True))
+            for path, scope, pages in paths:
+                if scope in scopes:
+                    ahead[path] = pool.submit(client.get_all_meta if pages else client.get_meta, path,
+                                              token=tok['access_token'])
+
     def read(owner, section, path, candidates, scope, pages=True):
         for tok in candidates:
             if scope not in (tok.get('scopes') or []):
                 continue
             try:
                 method = client.get_all_meta if pages else client.get_meta
-                rows, meta = method(path, token=tok['access_token'])
+                early = ahead.pop(path, None)
+                rows, meta = early.result() if early else method(path, token=tok['access_token'])
                 snap.documents.append(dict(owner=owner, section=section, available=True,
                                            as_of=market.iso_utc(meta.last_modified), expires=market.iso_utc(meta.expires)))
                 return rows

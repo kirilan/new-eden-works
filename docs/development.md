@@ -67,6 +67,9 @@ newedenworks/
   tasks/             the `tasks` plugin (__init__.py: the tasks command, its panel, tables and hooks)
     board.py         task fields, plans, counting installed jobs for tasks, the board document
     cmd_tasks.py     the tasks command, the jobs read, the page's edits
+    review.py        finished steps and better numbers for open jobs, from one account of slots, copies and stock
+    world.py         the live facts a review works from
+    skills/          the task-review agent skill
   cmd_dashboard.py   the dashboard plugin: the web server, its refresh thread, build to JSON
   panels.py          dashboard panels: layout from config, the build context, live reports, the document
   dashboard.py       the page's document parts: ledger figures per period, product and market, live jobs and orders
