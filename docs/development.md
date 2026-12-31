@@ -14,9 +14,8 @@ them into a fresh virtualenv; it needs a build backend (`setuptools>=77`), and s
 is not a dependency.
 
 CI runs the suite on Ubuntu and Windows with Python 3.11 and 3.14, installs the package and runs its
-entry points. A release tag builds the Windows executable with PyInstaller and smoke-tests it on a Windows
-runner. What no runner covers is a desktop: double-clicking the `.exe`, SmartScreen, roaming profiles, an
-antivirus holding files open. [RELEASE.md](../RELEASE.md) is the release procedure.
+entry points. What no runner covers is a Windows desktop: roaming profiles, an antivirus holding files
+open. [RELEASE.md](../RELEASE.md) is the release procedure.
 
 ## Conventions
 
@@ -67,6 +66,9 @@ newedenworks/
   tasks/             the `tasks` plugin (__init__.py: the tasks command, its panel, tables and hooks)
     board.py         task fields, plans, counting installed jobs for tasks, the board document
     cmd_tasks.py     the tasks command, the jobs read, the page's edits
+    review.py        finished steps and better numbers for open jobs, from one account of slots, copies and stock
+    world.py         the live facts a review works from
+    skills/          the task-review agent skill
   cmd_dashboard.py   the dashboard plugin: the web server, its refresh thread, build to JSON
   panels.py          dashboard panels: layout from config, the build context, live reports, the document
   dashboard.py       the page's document parts: ledger figures per period, product and market, live jobs and orders
@@ -100,7 +102,6 @@ newedenworks/
                      blueprint_invention) and dashboard.html, the dashboard's page
 tests/               unittest suite (fake_esi.py is the in-process ESI the integration tests run against)
 docs/                agent-reference.md (JSON shapes, ledger tables), production.md, AGENTS.example.md
-packaging/windows/   the PyInstaller spec, launcher and README.txt of neworks.exe
 contrib/systemd/     new-eden-works.service, the systemd user unit for `neworks service`
 pyproject.toml / LICENSE / RELEASE.md   packaging metadata, the GPL-3.0 text, the release procedure
 ```

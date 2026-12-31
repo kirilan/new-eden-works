@@ -1,8 +1,7 @@
 # Releasing New Eden Works
 
-How to go from a working tree to a tagged, installable release. Everything up to the tag is a
-command you can read before you run it; the one automated piece is the Windows executable, which a
-pushed tag builds into a *draft* GitHub release (step 7).
+How to go from a working tree to a tagged, installable release. Every step is a command you can read
+before you run it.
 
 Two toolchains work and produce the same artifacts: **uv** or a plain virtualenv with `pip`. Pick one per
 run — mixing them is how an install lands in the wrong environment. Proven here with uv 0.12.6 on
@@ -11,10 +10,10 @@ Linux: `uv venv`, `uv pip install -e .`, `uv run neworks --version`,
 `uv tool list` / `uv tool uninstall new-eden-works`. Not proven here — documented forms written from
 `uv --help`: `uv run --with setuptools …`, `uvx twine check …`, and the `git+https://…` tool install in
 step 6. On Windows only pip has been run, and only by CI: `ci.yml` installs the package on a
-`windows-latest` runner and `release-windows.yml` builds the executable there; uv never has.
+`windows-latest` runner; uv never has.
 
-Status: **v0.2.0** is the first New Eden Works release (it was called eve-skills up to v0.1.0), with
-the Windows executable attached; Linux users install it from the tag or source. The source lives at
+Status: **v0.2.0** is the first New Eden Works release (it was called eve-skills up to v0.1.0),
+installed from the tag or source; there is no standalone Windows executable any more. The source lives at
 <https://github.com/kirilan/new-eden-works> (remote `origin`, branch `main`); no package index account is
 configured, so `twine upload` below stays optional.
 
@@ -242,44 +241,3 @@ procedure runs the installed command rather than a venv-relative path.
 Never hand-edit `dist/` contents and re-tag: rebuild from the tagged commit
 (`git archive` the tag into a clean directory, then repeat steps 3–5) so the artifact matches
 the source it claims.
-
-## 7. Windows executable
-
-Linux users get the package; Windows users can also get `new-eden-works-$V-windows-x64.zip` — a single
-`neworks.exe` built with PyInstaller (its own Python 3.13, the bundled SDE documents, no
-dependencies), plus `LICENSE` and `packaging/windows/README.txt`. Nothing about it is built on your
-machine: `.github/workflows/release-windows.yml` does it on a `windows-latest` runner.
-
-**On a tag push** (`v*`, from step 6) the workflow runs the suite, refuses a tag that does not equal
-`v` + `newedenworks.__version__`, builds `packaging/windows/neworks.spec`, smoke-tests the `.exe` from
-outside the checkout with an empty profile (`--version`, every `data.*` row of `doctor` resolving from the
-bundle, a bare run failing for want of a login instead of hanging), and attaches the zip and its
-`.sha256` to a **draft** release for the tag with generated notes. Read the draft, add the SDE build
-number from step 1, and press *Publish* — until then nobody sees it. Re-running the workflow replaces the
-assets on the same release.
-
-**Before tagging**, the same build can be tried from any branch without creating a release:
-
-```bash
-gh workflow run release-windows.yml --ref <branch>
-gh run watch                                      # then: gh run download <run-id>
-```
-
-A pull request that changes `packaging/` or the workflow runs it by itself. Either way the zip is
-uploaded as a workflow artifact only. Copy it to a Windows machine, extract, and
-`.\neworks.exe doctor` in PowerShell is the one check a runner cannot make: a real user profile and a
-real console, double-click included.
-
-**Checking the spec on Linux.** The spec builds on Linux too (a Linux binary, not shipped), which is how
-to see a change to it work without Windows:
-
-```bash
-uv run --no-project --with pyinstaller==6.22.3 \
-  pyinstaller --clean --noconfirm --distpath dist --workpath build/pyinstaller packaging/windows/neworks.spec
-dist/neworks --version && dist/neworks doctor     # exit 1 expected with no login
-```
-
-Things that differ in a frozen build, should you change code near them: `sys.executable` is the `.exe`,
-not an interpreter, so the tool re-invokes itself as `[sys.executable, *args]` when `sys.frozen` is set
-(`cmd_dashboard._self_command`), never with `-m newedenworks`; and bundled data is listed in the spec by
-hand — `tests/test_packaging.py` fails if it drifts from `pyproject.toml`'s `package-data`.

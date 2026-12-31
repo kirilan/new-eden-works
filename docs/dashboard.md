@@ -49,18 +49,40 @@ The **To-do** panel (`tasks.board`) lists planned work per stream (rigs, modules
 and the same board is on the command line as `neworks tasks`. A plan stays there until it is done:
 
 - A **job** task names a product, an activity, a number of jobs and the runs of each. Every job installed
-  after the task was written counts for it (from `jobs --since`, read with the quick panels, by *Check
-  installed jobs*, and every 5 minutes while the board is open), and the task closes itself once all are in.
+  after the task was written counts for it (read with the quick panels, by *Re-plan*, and every 5 minutes
+  while the board is open), and the task closes itself once all are in.
   Fewer runs than planned, or another character with the planned runs, counts too and is said on the task.
   Hours per run (`jobs --times`) show when the job would end if it started *now*, and whether that falls in
   one of the operation's finish windows, so a late start does not leave an old schedule on the page.
-- A **step** is anything else (deliver, haul, buy) and is ticked by hand.
+- A **step** is anything else (deliver, haul, buy). It is ticked by hand, or by a re-plan when it says what
+  ends it (*Done when*): the character's finished jobs are **delivered**; its items are in **stock** at its
+  place ("A to B" means B); the factory colonies of the character, or of the products named in the title,
+  are **refilled** and none runs dry within a day of the planned time.
 - *Waits for* marks a task that cannot be done yet, with the reason.
 
 Tasks past their planned time stay, marked, and one click moves them all to the next finish window. The
 list groups by stream, by character (with each one's free slots and jobs to deliver, as of the page's last
 refresh) or by time. Click a task to change it, reorder it or drop it. Reopening a closed job task forgets
 the jobs counted for it.
+
+**Re-plan** (`neworks tasks review`) reads the site's jobs, skills, blueprints and stock once, ticks off what
+is finished and works out better numbers for the open jobs. It runs with every full refresh too. A number is
+never changed by itself: it appears under the task as a suggestion with its reason, to accept or to ignore
+(an ignored one is not offered again). It suggests
+
+- other **runs** when the job would end outside the finish windows, if its length is free: a build from an
+  original, a reaction, an invention within the copy's runs; at most 40% away from the plan, and more runs only when
+  the stock list has the materials;
+- another **start** when no slot is free then, or when a job of fixed length would end just outside a window;
+- fewer **jobs** when there are fewer copies, and the **runs** the copies have;
+- **waits for** when not even one job's materials or blueprint are there; and that the wait is over when
+  they are. A wait goes by itself only when an earlier re-plan saw the inputs missing;
+- the **hours per run** measured in the last 14 days, when the task has none or is more than 5% off.
+
+Tasks are looked at in the order they would start, and share one account of slots, copies and stock. Stock and
+blueprints are cached for up to an hour, and characters' lists are read at different times. After an install or
+a delivery at a place, a shortage there is therefore not judged until stock is read again; the task says so.
+Materials at a structure the operation file does not list (no `location_id`) are counted without its bonuses.
 
 ```bash
 neworks tasks                                              # open tasks per stream
@@ -69,6 +91,9 @@ neworks tasks import plan.json --replace                   # a new plan; open ta
 neworks tasks edit 12 --runs 8
 neworks tasks move 12 13 --to 08:00
 neworks tasks check                                        # count installed jobs now
+neworks tasks review                                       # re-plan: tick off, suggest numbers
+neworks tasks accept 12                                    # or --all; tasks ignore 12 turns one down
+neworks tasks add "Buy ore" --stream Trade --place "Jita to Home Yard" --done-when stock --needs "5000 Tritanium"
 ```
 
 ```json

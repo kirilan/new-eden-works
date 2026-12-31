@@ -7,7 +7,7 @@ can switch on or off. An MCP server and a set of agent skills let AI agents (Cla
 and others) use the same tools.
 
 - **Standard library only.** Python 3.11+ on Linux and Windows, no runtime dependencies, nothing to
-  compile. Windows users can also take a standalone `neworks.exe`.
+  compile.
 - **Read-only against ESI.** It never spends ISK, moves anything, trains skills or changes the game.
 - **Multi-character.** One login per character; every command walks all stored characters unless you
   pick one with `--char`.
@@ -33,9 +33,7 @@ pipx install git+https://github.com/kirilan/new-eden-works.git
 neworks --version
 ```
 
-On Windows without Python, download `new-eden-works-<version>-windows-x64.zip` from the
-[releases page](https://github.com/kirilan/new-eden-works/releases) and run `neworks.exe` from where you
-extracted it. [Installing](docs/install.md) covers the other ways, including working from a checkout.
+[Installing](docs/install.md) covers the other ways, including Windows and working from a checkout.
 
 **2. Download the game data** (~100 MB, once, and again after a game patch). Skill plans, build costs,
 planetary industry and restock lists read recipes and skills from it:
@@ -86,7 +84,7 @@ consent](docs/login.md#which-commands-need-which-consent).
 | [Planetary industry](docs/planetary.md) | `pi`, `colonies` | Recipe trees, colony fits and planet yields; your live colonies and extractor timers |
 | [Ledger](docs/ledger.md) | `ledger` | What the operation cost, earned and holds: profit and loss, products, invention, stock value, notes, to-dos and read-only SQL |
 | [Dashboard](docs/dashboard.md) | `dashboard` | Profit, planetary industry, stockpile, industry slots and the to-do board on a local web page |
-| [To-do board](docs/dashboard.md#the-to-do-board) | `tasks` | Planned work per stream, edited on the dashboard; installed jobs tick themselves off |
+| [To-do board](docs/dashboard.md#the-to-do-board) | `tasks` | Planned work per stream, edited on the dashboard; installed jobs tick themselves off, and a re-plan suggests runs, jobs and times that fit now |
 | [Inventory](docs/inventory.md) | `inventory` | Assets named, placed and valued |
 | [Items and systems](docs/game-data.md) | `types`, `system`, `update-data` | Type ids and packaged volume; system security, planets and jumps; the game data download |
 | [Operation file](docs/operation.md) | `operation` | Sites, facilities, structure markets, freight, planning windows and the playbook |
@@ -128,7 +126,8 @@ See [watch, alerts and the service](docs/automation.md).
 ## Agents
 
 New Eden Works runs no language model of its own. It gives an agent you already use an MCP server with
-every command as a tool, and skills for recurring requests (`industry-jobs`, `supply-run`, `ops-check`):
+every command as a tool, and skills for recurring requests (`industry-jobs`,
+`supply-run`, `pi-logistics`, `task-review`, `ops-check`):
 
 ```bash
 neworks agent install --target claude-code   # skills into ./.claude/skills, plus the .mcp.json entry
@@ -153,7 +152,7 @@ credentials; the ledger keeps wallet history that ESI forgets after 30 days, so 
 
 ## Documentation
 
-- [Installing](docs/install.md): uv, pip, the Windows executable, platform differences
+- [Installing](docs/install.md): uv, pip, platform differences
 - [EVE application and login](docs/login.md): scopes, manual login, consent, several characters
 - [Characters](docs/characters.md), [industry](docs/industry.md), [production](docs/production.md),
   [planetary industry](docs/planetary.md), [ledger](docs/ledger.md), [dashboard](docs/dashboard.md),

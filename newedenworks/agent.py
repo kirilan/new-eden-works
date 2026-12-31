@@ -119,8 +119,6 @@ def install(found: list[Skill], dest: str, force: bool = False) -> tuple[list[st
 
 def server_command() -> list[str]:
     """How an agent starts this installation's MCP server."""
-    if getattr(sys, "frozen", False):
-        return [sys.executable, "mcp"]
     return [sys.executable, "-m", "newedenworks", "mcp"]
 
 

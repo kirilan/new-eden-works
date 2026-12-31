@@ -101,13 +101,21 @@ documents: [{owner: str, corporation_id: int|null, cache: {last_modified: str, e
 
 ```
 generated: str, timezone: str, finish_windows: str|null, slots: [str], streams: [str], activities: [str],
-jobs_as_of: str|null, jobs_error: str|null, result: {added?, dropped?, counted?, closed?, ...}
+jobs_as_of: str|null, jobs_error: str|null, reviewed_at, stock_as_of, review_error: str|null,
+result: {added?, dropped?, counted?, closed?, cleared?, suggested?, accepted?: [int], ...}
 tasks: [{id: int, stream, kind: "step"|"job", title, who, place, activity: str, runs, jobs: int|null,
          hours_per_run: float|null, details, waiting: str, due: str|null, position: float, batch: str,
-         status: "open"|"done"|"dropped", closed_by: ""|"hand"|"jobs"|"replaced", created_at, counts_from,
-         updated_at, closed_at: str|null, installed: int,
-         installed_jobs: [{installer: str, runs: int, start, end: str|null}]}]
+         status: "open"|"done"|"dropped", closed_by: ""|"hand"|"jobs"|"check"|"replaced",
+         created_at, counts_from,
+         updated_at, closed_at: str|null, done_when: ""|"delivered"|"stock"|"refilled", needs: str,
+         installed: int, installed_jobs: [{installer: str, runs: int, start, end: str|null}],
+         suggestion: {changes: {runs?, jobs?, due?, hours_per_run?, waiting?, activity?}, reasons: [str]}|null,
+         notes: [str], blocked: bool}]
 ```
+
+`suggestion` and `notes` come from the last `tasks review` (the page's Re-plan, and every full refresh);
+`tasks accept` applies the changes, `tasks ignore` turns them down, and editing the task drops them.
+`needs` holds one `quantity name` per line. `blocked`: the review saw the task's inputs missing.
 
 Open tasks come first, by planned time; tasks closed in the last 3 days follow. `slots` are the next
 starts of the operation's finish windows. [The to-do board](dashboard.md#the-to-do-board) explains the rest.
@@ -324,7 +332,8 @@ trade plugin: a ledger created without it has none of them.
 | `production_rounds` | `id`, `site`, `title`, `created_at`, `closed_at`, `document` |
 | `pool_handoffs` | `id`, `round_id`, `facility_id`, `holder_id`, `at`, `hangar`, `note` |
 | `facility_history` | `id`, `facility_id`, `effective_at`, `recorded_at`, `reason`, `profile` |
-| `tasks` | `id`, `stream`, `kind`, `title`, `who`, `place`, `activity`, `runs`, `jobs`, `hours_per_run`, `details`, `waiting`, `due`, `position`, `batch`, `status`, `closed_by`, `created_at`, `counts_from`, `updated_at`, `closed_at` |
+| `tasks` | `id`, `stream`, `kind`, `title`, `who`, `place`, `activity`, `runs`, `jobs`, `hours_per_run`, `details`, `waiting`, `due`, `position`, `batch`, `status`, `closed_by`, `created_at`, `counts_from`, `updated_at`, `closed_at`, `done_when`, `needs` |
+| `task_reviews` | `task_id`, `changes`, `reasons`, `notes`, `blocked`, `ignored` |
 | `task_jobs` | `job_id`, `task_id`, `installer`, `runs`, `start`, `end` |
 | `plugin_schema` | `plugin`, `version` |
 

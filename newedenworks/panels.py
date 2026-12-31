@@ -45,13 +45,7 @@ class PanelSkip(Exception):
 
 
 def _self_command() -> list[str]:
-    """How to start this tool again in a child process.
-
-    From an installed package that is the interpreter plus `-m newedenworks`. In the frozen Windows
-    build (PyInstaller) `sys.executable` is neworks.exe itself, which has no `-m`: it would read
-    `-m` as an unknown flag and every live section would fail."""
-    if getattr(sys, "frozen", False):
-        return [sys.executable]
+    """How to start this tool again in a child process."""
     return [sys.executable, "-m", "newedenworks"]
 
 
